@@ -1,0 +1,550 @@
+import { useRef, useSyncExternalStore } from "react";
+import { Api } from "./api";
+import { EventStream, type GlobalEvent } from "./events";
+import { loadConnection, loadPrefs, saveConnection, savePrefs, type Prefs } from "./storage";
+import type {
+  Agent,
+  Connection,
+  Message,
+  ModelRef,
+  Part,
+  PermissionRequest,
+  Provider,
+  QuestionRequest,
+  Session,
+} from "./types";
+
+export type State = {
+  ready: boolean;
+  conn: Connection | null;
+  online: boolean;
+  home?: string;
+  sessions: Record<string, Session>;
+  sessionsLoaded: boolean;
+  messages: Record<string, Message[]>;
+  loadingMessages: Record<string, boolean>;
+  status: Record<string, string>;
+  errors: Record<string, string | undefined>;
+  permissions: Record<string, PermissionRequest>;
+  questions: Record<string, QuestionRequest>;
+  providers: Provider[];
+  agents: Agent[];
+  prefs: Prefs;
+  model?: ModelRef;
+  agent: string;
+  directory?: string;
+  sessionId?: string;
+  toast?: string;
+};
+
+let state: State = {
+  ready: false,
+  conn: null,
+  online: false,
+  sessions: {},
+  sessionsLoaded: false,
+  messages: {},
+  loadingMessages: {},
+  status: {},
+  errors: {},
+  permissions: {},
+  questions: {},
+  providers: [],
+  agents: [],
+  prefs: { projects: [], recentModels: [] },
+  agent: "build",
+};
+
+const listeners = new Set<() => void>();
+function set(patch: Partial<State> | ((s: State) => Partial<State>)) {
+  const p = typeof patch === "function" ? patch(state) : patch;
+  state = { ...state, ...p };
+  listeners.forEach((l) => l());
+}
+export const getState = () => state;
+const subscribe = (l: () => void) => {
+  listeners.add(l);
+  return () => {
+    listeners.delete(l);
+  };
+};
+
+// El resultado se guarda mientras el estado no cambie, para que un selector que
+// arma un arreglo u objeto nuevo no provoque renderizados infinitos.
+export function useStore<T>(selector: (s: State) => T): T {
+  const cache = useRef<{ s: State; sel: (s: State) => T; v: T } | null>(null);
+  return useSyncExternalStore(subscribe, () => {
+    const c = cache.current;
+    if (c && c.s === state && c.sel === selector) return c.v;
+    const v = selector(state);
+    cache.current = { s: state, sel: selector, v };
+    return v;
+  });
+}
+
+let api: Api | null = null;
+let stream: EventStream | null = null;
+export const getApi = () => api;
+
+function updatePrefs(patch: Partial<Prefs>) {
+  const prefs = { ...state.prefs, ...patch };
+  set({ prefs });
+  savePrefs(prefs);
+}
+
+export function showToast(msg: string) {
+  set({ toast: msg });
+  setTimeout(() => {
+    if (state.toast === msg) set({ toast: undefined });
+  }, 3500);
+}
+
+function errMsg(e: unknown) {
+  return e instanceof Error ? e.message : String(e);
+}
+
+// ---------- Arranque y vinculación ----------
+
+export async function init() {
+  const [conn, prefs] = await Promise.all([loadConnection(), loadPrefs()]);
+  set({
+    prefs,
+    model: prefs.model,
+    agent: prefs.agent ?? "build",
+    directory: prefs.lastDirectory,
+  });
+  if (conn) connect(conn);
+  set({ ready: true });
+}
+
+export async function testConnection(conn: Connection) {
+  const a = new Api(conn);
+  const h = await a.health();
+  if (!h?.healthy) throw new Error("El servidor respondió, pero no parece ser opencode.");
+  // Prueba también una ruta protegida para validar la contraseña.
+  await a.pathInfo();
+  return h.version;
+}
+
+export async function pair(conn: Connection) {
+  await testConnection(conn);
+  await saveConnection(conn);
+  connect(conn);
+}
+
+export async function unpair() {
+  stream?.stop();
+  stream = null;
+  api = null;
+  await saveConnection(null);
+  set({
+    conn: null,
+    online: false,
+    sessions: {},
+    sessionsLoaded: false,
+    messages: {},
+    status: {},
+    errors: {},
+    permissions: {},
+    questions: {},
+    providers: [],
+    agents: [],
+    sessionId: undefined,
+  });
+}
+
+function connect(conn: Connection) {
+  api = new Api(conn);
+  set({ conn });
+  stream?.stop();
+  stream = new EventStream(api, handleEvent, (online) => {
+    const was = state.online;
+    set({ online });
+    if (online && !was) resync();
+  });
+  stream.start();
+  resync();
+}
+
+// Recarga todo lo importante (al conectar, reconectar o volver a la app).
+export async function resync() {
+  if (!api) return;
+  const a = api;
+  try {
+    const p = await a.pathInfo();
+    set({ home: p.home });
+    if (!state.directory) set({ directory: p.directory });
+  } catch {}
+  await refreshSessions();
+  const dir = state.directory;
+  if (dir) {
+    loadMeta(dir);
+    loadPending(dir);
+  }
+  if (state.sessionId) loadMessages(state.sessionId, true);
+}
+
+export function onAppForeground() {
+  if (!api) return;
+  stream?.restart();
+}
+
+export async function refreshSessions() {
+  if (!api) return;
+  try {
+    const list = await api.listSessions();
+    const sessions: Record<string, Session> = {};
+    for (const s of list) if (!s.parentID && !s.time?.archived) sessions[s.id] = s;
+    set({ sessions, sessionsLoaded: true });
+    if (!state.prefs.lastDirectory && !state.directory && list[0]) set({ directory: list[0].directory });
+  } catch (e) {
+    set({ sessionsLoaded: true });
+    showToast(errMsg(e));
+  }
+}
+
+async function loadMeta(directory: string) {
+  if (!api) return;
+  try {
+    const [{ providers, defaults }, agents] = await Promise.all([api.providers(directory), api.agents(directory)]);
+    set({ providers, agents: agents.filter((a) => a.mode !== "subagent" && !a.hidden) });
+    if (!state.model) {
+      const p = providers.find((x) => defaults[x.id] && x.models[defaults[x.id]]) ?? providers[0];
+      if (p) {
+        const modelID = defaults[p.id] && p.models[defaults[p.id]] ? defaults[p.id] : Object.keys(p.models)[0];
+        if (modelID) set({ model: { providerID: p.id, modelID } });
+      }
+    }
+  } catch {}
+}
+
+async function loadPending(directory: string) {
+  if (!api) return;
+  try {
+    const [perms, qs] = await Promise.all([api.permissions(directory), api.questions(directory)]);
+    set((s) => {
+      const permissions = { ...s.permissions };
+      for (const p of perms) permissions[p.id] = p;
+      const questions = { ...s.questions };
+      for (const q of qs) questions[q.id] = q;
+      return { permissions, questions };
+    });
+  } catch {}
+}
+
+// ---------- Proyectos y sesiones ----------
+
+export function projectList(s: State): { directory: string; updated: number }[] {
+  const map = new Map<string, number>();
+  for (const d of s.prefs.projects) map.set(d, 0);
+  for (const ses of Object.values(s.sessions)) {
+    map.set(ses.directory, Math.max(map.get(ses.directory) ?? 0, ses.time.updated));
+  }
+  if (s.directory && !map.has(s.directory)) map.set(s.directory, Date.now());
+  return [...map.entries()].map(([directory, updated]) => ({ directory, updated })).sort((a, b) => b.updated - a.updated);
+}
+
+export function selectProject(directory: string) {
+  set({ directory, sessionId: undefined });
+  updatePrefs({ lastDirectory: directory });
+  loadMeta(directory);
+  loadPending(directory);
+}
+
+export function addProject(directory: string) {
+  if (!state.prefs.projects.includes(directory)) updatePrefs({ projects: [...state.prefs.projects, directory] });
+  selectProject(directory);
+}
+
+export function removeProject(directory: string) {
+  updatePrefs({ projects: state.prefs.projects.filter((d) => d !== directory) });
+}
+
+export async function createProjectFolder(parent: string, name: string) {
+  if (!api) throw new Error("Sin conexión");
+  const clean = name.trim();
+  if (!/^[\w.\- áéíóúñÁÉÍÓÚÑ]+$/.test(clean) || clean === "." || clean === "..")
+    throw new Error("Usa solo letras, números, espacios, guiones o puntos en el nombre.");
+  // opencode no tiene un comando para crear carpetas, así que usamos una sesión
+  // temporal en la carpeta padre para ejecutar mkdir + git init, y luego la borramos.
+  const tmp = await api.createSession(parent, { title: "Crear proyecto" });
+  const safe = clean.replace(/'/g, "");
+  try {
+    await api.shell(parent, tmp.id, `mkdir -p '${safe}' && cd '${safe}' && (git init -q 2>/dev/null || true) && pwd`, "build", state.model);
+  } finally {
+    api.deleteSession(parent, tmp.id).catch(() => {});
+  }
+  const dir = parent.replace(/\/+$/, "") + "/" + safe;
+  addProject(dir);
+  return dir;
+}
+
+export function newChat() {
+  set({ sessionId: undefined });
+  updatePrefs({ lastSession: undefined });
+}
+
+export function selectSession(id: string) {
+  const s = state.sessions[id];
+  if (s && s.directory !== state.directory) {
+    set({ directory: s.directory });
+    updatePrefs({ lastDirectory: s.directory });
+    loadMeta(s.directory);
+    loadPending(s.directory);
+  }
+  if (s?.model) set({ model: { providerID: s.model.providerID, modelID: s.model.id } });
+  set({ sessionId: id });
+  updatePrefs({ lastSession: id });
+  loadMessages(id);
+}
+
+export async function loadMessages(id: string, force = false) {
+  if (!api) return;
+  const s = state.sessions[id];
+  if (!s) return;
+  if (state.messages[id] && !force) return;
+  set((st) => ({ loadingMessages: { ...st.loadingMessages, [id]: true } }));
+  try {
+    const msgs = await api.messages(s.directory, id);
+    set((st) => ({ messages: { ...st.messages, [id]: msgs } }));
+  } catch (e) {
+    showToast(errMsg(e));
+  } finally {
+    set((st) => ({ loadingMessages: { ...st.loadingMessages, [id]: false } }));
+  }
+}
+
+export async function renameSession(id: string, title: string) {
+  const s = state.sessions[id];
+  if (!api || !s) return;
+  try {
+    const updated = await api.renameSession(s.directory, id, title);
+    set((st) => ({ sessions: { ...st.sessions, [id]: { ...s, ...updated } } }));
+  } catch (e) {
+    showToast(errMsg(e));
+  }
+}
+
+export async function deleteSession(id: string) {
+  const s = state.sessions[id];
+  if (!api || !s) return;
+  try {
+    await api.deleteSession(s.directory, id);
+    set((st) => {
+      const sessions = { ...st.sessions };
+      delete sessions[id];
+      return { sessions, sessionId: st.sessionId === id ? undefined : st.sessionId };
+    });
+  } catch (e) {
+    showToast(errMsg(e));
+  }
+}
+
+// ---------- Enviar mensajes ----------
+
+export async function send(text: string) {
+  if (!api) return;
+  const directory = state.directory;
+  if (!directory) {
+    showToast("Primero elige o crea un proyecto.");
+    return;
+  }
+  let id = state.sessionId;
+  try {
+    if (!id) {
+      const s = await api.createSession(directory, { agent: state.agent });
+      id = s.id;
+      set((st) => ({
+        sessions: { ...st.sessions, [s.id]: s },
+        messages: { ...st.messages, [s.id]: [] },
+        sessionId: s.id,
+      }));
+      updatePrefs({ lastSession: s.id });
+    }
+    const sid = id;
+    set((st) => ({ status: { ...st.status, [sid]: "busy" }, errors: { ...st.errors, [sid]: undefined } }));
+    await api.prompt(directory, sid, { text, model: state.model, agent: state.agent });
+  } catch (e) {
+    if (id) {
+      const sid = id;
+      set((st) => ({ status: { ...st.status, [sid]: "idle" }, errors: { ...st.errors, [sid]: errMsg(e) } }));
+    } else showToast(errMsg(e));
+    throw e;
+  }
+}
+
+export async function abort() {
+  const id = state.sessionId;
+  const s = id ? state.sessions[id] : undefined;
+  if (!api || !id || !s) return;
+  try {
+    await api.abort(s.directory, id);
+  } catch (e) {
+    showToast(errMsg(e));
+  }
+}
+
+export function setModel(m: ModelRef) {
+  const recent = [m, ...state.prefs.recentModels.filter((r) => r.providerID !== m.providerID || r.modelID !== m.modelID)].slice(0, 4);
+  set({ model: m });
+  updatePrefs({ model: m, recentModels: recent });
+}
+
+export function setAgent(agent: string) {
+  set({ agent });
+  updatePrefs({ agent });
+}
+
+export async function replyPermission(p: PermissionRequest, reply: "once" | "always" | "reject") {
+  const s = state.sessions[p.sessionID];
+  const dir = s?.directory ?? state.directory;
+  if (!api || !dir) return;
+  set((st) => {
+    const permissions = { ...st.permissions };
+    delete permissions[p.id];
+    return { permissions };
+  });
+  try {
+    await api.replyPermission(dir, p.id, reply);
+  } catch (e) {
+    showToast(errMsg(e));
+  }
+}
+
+export async function replyQuestion(q: QuestionRequest, answers: string[][] | null) {
+  const s = state.sessions[q.sessionID];
+  const dir = s?.directory ?? state.directory;
+  if (!api || !dir) return;
+  set((st) => {
+    const questions = { ...st.questions };
+    delete questions[q.id];
+    return { questions };
+  });
+  try {
+    if (answers) await api.replyQuestion(dir, q.id, answers);
+    else await api.rejectQuestion(dir, q.id);
+  } catch (e) {
+    showToast(errMsg(e));
+  }
+}
+
+// ---------- Eventos en vivo ----------
+
+function upsertMessage(sid: string, fn: (msgs: Message[]) => Message[]) {
+  const cur = state.messages[sid];
+  if (!cur) return; // solo seguimos sesiones que ya abrimos
+  set((st) => ({ messages: { ...st.messages, [sid]: fn(st.messages[sid] ?? []) } }));
+}
+
+function withPart(msgs: Message[], messageID: string, sessionID: string, partID: string, fn: (p: Part | undefined) => Part | null): Message[] {
+  let idx = msgs.findIndex((m) => m.info.id === messageID);
+  let list = msgs;
+  if (idx < 0) {
+    list = [...msgs, { info: { id: messageID, sessionID, role: "assistant", time: { created: Date.now() } }, parts: [] }];
+    idx = list.length - 1;
+  } else list = [...msgs];
+  const m = list[idx];
+  const pi = m.parts.findIndex((p) => p.id === partID);
+  const next = fn(pi >= 0 ? m.parts[pi] : undefined);
+  const parts = [...m.parts];
+  if (next === null) {
+    if (pi >= 0) parts.splice(pi, 1);
+  } else if (pi >= 0) parts[pi] = next;
+  else parts.push(next);
+  list[idx] = { ...m, parts };
+  return list;
+}
+
+function handleEvent(e: GlobalEvent) {
+  const { type, properties: p } = e.payload ?? ({} as any);
+  if (!type || !p) return;
+  switch (type) {
+    case "session.created":
+    case "session.updated": {
+      const info: Session = p.info;
+      if (!info || info.parentID) return;
+      set((st) => {
+        const sessions = { ...st.sessions };
+        if (info.time?.archived) delete sessions[info.id];
+        else sessions[info.id] = { ...sessions[info.id], ...info };
+        return { sessions };
+      });
+      return;
+    }
+    case "session.deleted": {
+      const id = p.info?.id ?? p.sessionID;
+      set((st) => {
+        const sessions = { ...st.sessions };
+        delete sessions[id];
+        return { sessions, sessionId: st.sessionId === id ? undefined : st.sessionId };
+      });
+      return;
+    }
+    case "session.status":
+      set((st) => ({ status: { ...st.status, [p.sessionID]: p.status?.type ?? "idle" } }));
+      return;
+    case "session.idle":
+      set((st) => ({ status: { ...st.status, [p.sessionID]: "idle" } }));
+      return;
+    case "session.error": {
+      const sid = p.sessionID;
+      const name = p.error?.name;
+      if (!sid || name === "MessageAbortedError") return;
+      const msg = p.error?.data?.message ?? name ?? "Ocurrió un error";
+      set((st) => ({ errors: { ...st.errors, [sid]: msg } }));
+      return;
+    }
+    case "message.updated": {
+      const info = p.info;
+      upsertMessage(info.sessionID, (msgs) => {
+        const i = msgs.findIndex((m) => m.info.id === info.id);
+        if (i < 0) return [...msgs, { info, parts: [] }];
+        const copy = [...msgs];
+        copy[i] = { ...copy[i], info: { ...copy[i].info, ...info } };
+        return copy;
+      });
+      return;
+    }
+    case "message.removed":
+      upsertMessage(p.sessionID, (msgs) => msgs.filter((m) => m.info.id !== p.messageID));
+      return;
+    case "message.part.updated": {
+      const part: Part = p.part;
+      upsertMessage(part.sessionID, (msgs) => withPart(msgs, part.messageID, part.sessionID, part.id, () => part));
+      return;
+    }
+    case "message.part.delta":
+      upsertMessage(p.sessionID, (msgs) =>
+        withPart(msgs, p.messageID, p.sessionID, p.partID, (old) => {
+          const base: Part = old ?? { id: p.partID, messageID: p.messageID, sessionID: p.sessionID, type: "text", text: "" };
+          const field = p.field as keyof Part;
+          return { ...base, [field]: String((base[field] as string) ?? "") + p.delta };
+        }),
+      );
+      return;
+    case "message.part.removed":
+      upsertMessage(p.sessionID, (msgs) => withPart(msgs, p.messageID, p.sessionID, p.partID, () => null));
+      return;
+    case "permission.asked":
+      set((st) => ({ permissions: { ...st.permissions, [p.id]: p } }));
+      return;
+    case "permission.replied":
+      set((st) => {
+        const permissions = { ...st.permissions };
+        delete permissions[p.requestID ?? p.permissionID ?? p.id];
+        return { permissions };
+      });
+      return;
+    case "question.asked":
+      set((st) => ({ questions: { ...st.questions, [p.id]: p } }));
+      return;
+    case "question.replied":
+    case "question.rejected":
+      set((st) => {
+        const questions = { ...st.questions };
+        delete questions[p.requestID ?? p.id];
+        return { questions };
+      });
+      return;
+  }
+}

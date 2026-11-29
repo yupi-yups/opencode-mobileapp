@@ -1,0 +1,210 @@
+import { Ionicons } from "@expo/vector-icons";
+import React, { memo, useState } from "react";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { C, mono, R } from "../theme";
+import type { Message, Part } from "../types";
+import { Markdown } from "./Markdown";
+
+const TOOL_META: Record<string, { icon: keyof typeof Ionicons.glyphMap; label: string }> = {
+  bash: { icon: "terminal-outline", label: "Terminal" },
+  read: { icon: "document-text-outline", label: "Leer" },
+  edit: { icon: "create-outline", label: "Editar" },
+  write: { icon: "save-outline", label: "Escribir" },
+  patch: { icon: "git-compare-outline", label: "Parche" },
+  apply_patch: { icon: "git-compare-outline", label: "Parche" },
+  grep: { icon: "search-outline", label: "Buscar" },
+  glob: { icon: "folder-open-outline", label: "Buscar archivos" },
+  list: { icon: "list-outline", label: "Listar" },
+  webfetch: { icon: "globe-outline", label: "Web" },
+  websearch: { icon: "globe-outline", label: "Búsqueda web" },
+  todowrite: { icon: "checkbox-outline", label: "Tareas" },
+  todoread: { icon: "checkbox-outline", label: "Tareas" },
+  task: { icon: "git-branch-outline", label: "Subagente" },
+  question: { icon: "help-circle-outline", label: "Pregunta" },
+  skill: { icon: "sparkles-outline", label: "Habilidad" },
+};
+
+function shortPath(p: string) {
+  const parts = p.split("/").filter(Boolean);
+  return parts.length > 2 ? "…/" + parts.slice(-2).join("/") : p;
+}
+
+function toolSummary(part: Part) {
+  const st = part.state;
+  if (st?.title) return st.title;
+  const i = (st?.input ?? {}) as Record<string, any>;
+  if (typeof i.command === "string") return i.command;
+  if (typeof i.filePath === "string") return shortPath(i.filePath);
+  if (typeof i.path === "string") return shortPath(i.path);
+  if (typeof i.pattern === "string") return i.pattern;
+  if (typeof i.url === "string") return i.url;
+  if (typeof i.description === "string") return i.description;
+  if (typeof i.query === "string") return i.query;
+  return "";
+}
+
+const ToolRow = memo(function ToolRow({ part }: { part: Part }) {
+  const [open, setOpen] = useState(false);
+  const name = part.tool ?? "tool";
+  const meta = TOOL_META[name] ?? { icon: "construct-outline" as const, label: name };
+  const status = part.state?.status ?? "pending";
+  const summary = toolSummary(part);
+  const output = part.state?.error ?? part.state?.output ?? "";
+  const todos = name === "todowrite" ? ((part.state?.input as any)?.todos as { content: string; status: string }[] | undefined) : undefined;
+  return (
+    <View style={s.tool}>
+      <Pressable style={s.toolHead} onPress={() => setOpen((o) => !o)}>
+        <Ionicons name={meta.icon} size={15} color={C.muted} />
+        <Text style={s.toolLabel}>{meta.label}</Text>
+        <Text style={s.toolSummary} numberOfLines={1}>
+          {summary}
+        </Text>
+        {status === "running" || status === "pending" ? (
+          <ActivityIndicator size="small" color={C.muted} />
+        ) : status === "error" ? (
+          <Ionicons name="close-circle" size={16} color={C.danger} />
+        ) : (
+          <Ionicons name={open ? "chevron-up" : "chevron-down"} size={15} color={C.faint} />
+        )}
+      </Pressable>
+      {todos && todos.length > 0 && (
+        <View style={s.todos}>
+          {todos.map((t, i) => (
+            <View key={i} style={s.todoRow}>
+              <Ionicons
+                name={t.status === "completed" ? "checkmark-circle" : t.status === "in_progress" ? "ellipse-outline" : "ellipse-outline"}
+                size={15}
+                color={t.status === "completed" ? C.ok : t.status === "in_progress" ? C.accent : C.faint}
+              />
+              <Text style={[s.todoTxt, t.status === "completed" && { color: C.muted, textDecorationLine: "line-through" }]}>{t.content}</Text>
+            </View>
+          ))}
+        </View>
+      )}
+      {open && (
+        <View style={s.toolBody}>
+          {part.state?.input && Object.keys(part.state.input).length > 0 && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              <Text style={s.toolCode} selectable>
+                {JSON.stringify(part.state.input, null, 2).slice(0, 3000)}
+              </Text>
+            </ScrollView>
+          )}
+          {!!output && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 8 }}>
+              <Text style={[s.toolCode, status === "error" && { color: C.danger }]} selectable>
+                {output.length > 4000 ? output.slice(0, 4000) + "\n…" : output}
+              </Text>
+            </ScrollView>
+          )}
+        </View>
+      )}
+    </View>
+  );
+});
+
+function Reasoning({ text, live }: { text: string; live: boolean }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <View style={{ marginBottom: 10 }}>
+      <Pressable onPress={() => setOpen((o) => !o)} style={s.reasonHead}>
+        <Ionicons name="bulb-outline" size={14} color={C.muted} />
+        <Text style={s.reasonLabel}>{live ? "Pensando…" : "Razonamiento"}</Text>
+        <Ionicons name={open ? "chevron-up" : "chevron-down"} size={14} color={C.faint} />
+      </Pressable>
+      {open && <Text style={s.reasonText}>{text.trim()}</Text>}
+    </View>
+  );
+}
+
+export const MessageItem = memo(function MessageItem({ msg, live }: { msg: Message; live: boolean }) {
+  if (msg.info.role === "user") {
+    const text = msg.parts
+      .filter((p) => p.type === "text" && !p.synthetic)
+      .map((p) => p.text ?? "")
+      .join("\n")
+      .trim();
+    const files = msg.parts.filter((p) => p.type === "file");
+    if (!text && !files.length) return null;
+    return (
+      <View style={s.userRow}>
+        <View style={s.userBubble}>
+          {files.map((f) => (
+            <View key={f.id} style={s.fileChip}>
+              <Ionicons name="attach" size={14} color={C.muted} />
+              <Text style={s.fileTxt}>{f.filename ?? "archivo"}</Text>
+            </View>
+          ))}
+          {!!text && (
+            <Text style={s.userText} selectable>
+              {text}
+            </Text>
+          )}
+        </View>
+      </View>
+    );
+  }
+
+  const visible = msg.parts.filter((p) => ["text", "reasoning", "tool", "patch"].includes(p.type) && !(p.type === "text" && p.synthetic));
+  const err = msg.info.error;
+  return (
+    <View style={s.assistant}>
+      {visible.map((p) => {
+        if (p.type === "text") return p.text?.trim() ? <Markdown key={p.id} text={p.text} /> : null;
+        if (p.type === "reasoning") return p.text?.trim() ? <Reasoning key={p.id} text={p.text} live={live && !msg.info.time.completed} /> : null;
+        if (p.type === "tool") return <ToolRow key={p.id} part={p} />;
+        if (p.type === "patch" && p.files?.length)
+          return (
+            <View key={p.id} style={s.patch}>
+              <Ionicons name="git-compare-outline" size={14} color={C.accent} />
+              <Text style={s.patchTxt}>
+                {p.files.length === 1 ? "1 archivo modificado: " : `${p.files.length} archivos modificados: `}
+                {p.files.map(shortPath).join(", ")}
+              </Text>
+            </View>
+          );
+        return null;
+      })}
+      {err && err.name !== "MessageAbortedError" && (
+        <View style={s.errorBox}>
+          <Ionicons name="alert-circle" size={16} color={C.danger} />
+          <Text style={s.errorTxt}>{err.data?.message ?? err.name}</Text>
+        </View>
+      )}
+      {err?.name === "MessageAbortedError" && <Text style={s.aborted}>Detenido</Text>}
+    </View>
+  );
+});
+
+const s = StyleSheet.create({
+  userRow: { alignItems: "flex-end", marginBottom: 18, marginTop: 4 },
+  userBubble: {
+    maxWidth: "85%",
+    backgroundColor: C.userBubble,
+    borderRadius: R.lg,
+    borderBottomRightRadius: 6,
+    paddingHorizontal: 15,
+    paddingVertical: 10,
+  },
+  userText: { color: C.text, fontSize: 16, lineHeight: 23 },
+  fileChip: { flexDirection: "row", alignItems: "center", gap: 4, marginBottom: 6 },
+  fileTxt: { color: C.muted, fontSize: 13 },
+  assistant: { marginBottom: 18 },
+  tool: { borderWidth: 1, borderColor: C.border, borderRadius: R.md, marginBottom: 8, backgroundColor: C.surface },
+  toolHead: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 11, paddingVertical: 9 },
+  toolLabel: { color: C.textSoft, fontSize: 13, fontWeight: "600" },
+  toolSummary: { color: C.muted, fontSize: 13, flex: 1, fontFamily: mono },
+  toolBody: { borderTopWidth: 1, borderTopColor: C.border, padding: 10 },
+  toolCode: { fontFamily: mono, fontSize: 12, lineHeight: 18, color: C.textSoft },
+  todos: { paddingHorizontal: 12, paddingBottom: 10, gap: 6 },
+  todoRow: { flexDirection: "row", gap: 8, alignItems: "flex-start" },
+  todoTxt: { color: C.textSoft, fontSize: 14, flex: 1, lineHeight: 19 },
+  reasonHead: { flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", paddingVertical: 4 },
+  reasonLabel: { color: C.muted, fontSize: 14 },
+  reasonText: { color: C.muted, fontSize: 14, lineHeight: 21, marginTop: 6, paddingLeft: 10, borderLeftWidth: 2, borderLeftColor: C.border },
+  patch: { flexDirection: "row", gap: 8, alignItems: "flex-start", backgroundColor: C.accentSoft, borderRadius: R.md, padding: 10, marginBottom: 8 },
+  patchTxt: { color: C.textSoft, fontSize: 13, flex: 1, lineHeight: 19 },
+  errorBox: { flexDirection: "row", gap: 8, backgroundColor: C.dangerSoft, borderRadius: R.md, padding: 10, alignItems: "flex-start" },
+  errorTxt: { color: C.danger, fontSize: 14, flex: 1, lineHeight: 20 },
+  aborted: { color: C.faint, fontSize: 13, fontStyle: "italic" },
+});

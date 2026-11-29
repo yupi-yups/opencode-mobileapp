@@ -1,0 +1,63 @@
+name: Compilar APK
+
+# Se ejecuta cada vez que subes cambios a la rama principal,
+# o a mano desde la pestaña "Actions" → "Compilar APK" → "Run workflow".
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Revisar tipos
+        run: npx tsc --noEmit
+
+      - name: Generar proyecto Android
+        run: npx expo prebuild --platform android --no-install
+        env:
+          CI: 1
+
+      - name: Compilar APK
+        working-directory: android
+        run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+
+      - name: Preparar archivo
+        run: cp android/app/build/outputs/apk/release/app-release.apk OpenCode-Movil.apk
+
+      - name: Guardar APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenCode-Movil
+          path: OpenCode-Movil.apk
+
+      - name: Publicar versión descargable
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: OpenCode Móvil (versión ${{ github.run_number }})
+          body: Descarga **OpenCode-Movil.apk** desde tu teléfono Android e instálalo.
+          files: OpenCode-Movil.apk
+          make_latest: true
