@@ -148,6 +148,20 @@ export const MessageItem = memo(function MessageItem({ msg, live }: { msg: Messa
     );
   }
 
+  if (msg.parts.some((p) => p.type === "compaction")) {
+    const running = msg.parts.some((p) => p.type === "compaction" && p.text === "running");
+    return (
+      <View style={s.compactRow}>
+        <View style={s.compactLine} />
+        <Ionicons name="contract-outline" size={13} color={C.faint} />
+        <Text style={s.compactTxt}>{running ? "Compactando conversación…" : "Conversación compactada"}</Text>
+        <View style={s.compactLine} />
+      </View>
+    );
+  }
+  // En v1, el resumen generado al compactar es un mensaje "summary": no se muestra.
+  if (msg.info.summary) return null;
+
   const visible = msg.parts.filter((p) => ["text", "reasoning", "tool", "patch"].includes(p.type) && !(p.type === "text" && p.synthetic));
   const err = msg.info.error;
   return (
@@ -210,4 +224,7 @@ const s = StyleSheet.create({
   errorBox: { flexDirection: "row", gap: 8, backgroundColor: C.dangerSoft, borderRadius: R.md, padding: 10, alignItems: "flex-start" },
   errorTxt: { color: C.danger, fontSize: 14, flex: 1, lineHeight: 20 },
   aborted: { color: C.faint, fontSize: 13, fontStyle: "italic" },
+  compactRow: { flexDirection: "row", alignItems: "center", gap: 8, marginVertical: 14 },
+  compactLine: { flex: 1, height: 1, backgroundColor: C.border },
+  compactTxt: { color: C.faint, fontSize: 12 },
 });

@@ -5,6 +5,7 @@ import { ApiV2, detectVersion } from "./v2";
 import { loadConnection, loadPrefs, saveConnection, savePrefs, type Prefs } from "./storage";
 import type {
   Agent,
+  Command,
   Connection,
   Message,
   ModelRef,
@@ -29,6 +30,7 @@ export type State = {
   permissions: Record<string, PermissionRequest>;
   questions: Record<string, QuestionRequest>;
   providers: Provider[];
+  commands: Command[];
   agents: Agent[];
   prefs: Prefs;
   model?: ModelRef;
@@ -51,6 +53,7 @@ let state: State = {
   permissions: {},
   questions: {},
   providers: [],
+  commands: [],
   agents: [],
   prefs: { projects: [], recentModels: [] },
   agent: "build",
@@ -256,6 +259,10 @@ export async function refreshSessions() {
 async function loadMeta(directory: string) {
   if (!api) return;
   try {
+    api
+      .commands(directory)
+      .then((commands) => set({ commands }))
+      .catch(() => set({ commands: [] }));
     const [{ providers, defaults }, agents] = await Promise.all([api.providers(directory), api.agents(directory)]);
     set({ providers, agents: agents.filter((a) => a.mode !== "subagent" && !a.hidden) });
     if (!state.model) {
@@ -334,7 +341,7 @@ export function selectSession(id: string) {
     loadMeta(s.directory);
     loadPending(s.directory);
   }
-  if (s?.model) set({ model: { providerID: s.model.providerID, modelID: s.model.id } });
+  if (s?.model) set({ model: { providerID: s.model.providerID, modelID: s.model.id, variant: s.model.variant && s.model.variant !== "default" ? s.model.variant : undefined } });
   set({ sessionId: id });
   updatePrefs({ lastSession: id });
   loadMessages(id);
@@ -393,22 +400,11 @@ export async function send(text: string) {
   }
   let id = state.sessionId;
   try {
-    if (!id) {
-      const s = await api.createSession(directory, { agent: state.agent, model: state.model });
-      id = s.id;
-      set((st) => ({
-        sessions: { ...st.sessions, [s.id]: s },
-        messages: { ...st.messages, [s.id]: [] },
-        sessionId: s.id,
-      }));
-      updatePrefs({ lastSession: s.id });
-    }
+    id = await ensureSession(directory);
     const sid = id;
     set((st) => ({ status: { ...st.status, [sid]: "busy" }, errors: { ...st.errors, [sid]: undefined } }));
-    const ses = state.sessions[sid] ?? { id: sid, title: "", directory, time: { created: Date.now(), updated: Date.now() } };
-    const changed = await api.prompt(ses, { text, model: state.model, agent: state.agent });
-    if (changed && Object.keys(changed).length)
-      set((st) => (st.sessions[sid] ? { sessions: { ...st.sessions, [sid]: { ...st.sessions[sid], ...changed } } } : {}));
+    const changed = await api.prompt(sessionOf(sid, directory), { text, model: state.model, agent: state.agent });
+    applyChanged(sid, changed);
   } catch (e) {
     if (id) {
       const sid = id;
@@ -416,6 +412,92 @@ export async function send(text: string) {
     } else showToast(errMsg(e));
     throw e;
   }
+}
+
+async function ensureSession(directory: string) {
+  if (state.sessionId) return state.sessionId;
+  const s = await api!.createSession(directory, { agent: state.agent, model: state.model });
+  set((st) => ({
+    sessions: { ...st.sessions, [s.id]: s },
+    messages: { ...st.messages, [s.id]: [] },
+    sessionId: s.id,
+  }));
+  updatePrefs({ lastSession: s.id });
+  return s.id;
+}
+
+function sessionOf(sid: string, directory: string): Session {
+  return state.sessions[sid] ?? { id: sid, title: "", directory, time: { created: Date.now(), updated: Date.now() } };
+}
+
+function applyChanged(sid: string, changed: Partial<Session> | void) {
+  if (changed && Object.keys(changed).length)
+    set((st) => (st.sessions[sid] ? { sessions: { ...st.sessions, [sid]: { ...st.sessions[sid], ...changed } } } : {}));
+}
+
+// Ejecuta un comando de opencode (los que aparecen con "/", como /init o /review).
+export async function runCommand(name: string, args: string) {
+  if (!api) return;
+  const directory = state.directory;
+  if (!directory) return showToast("Primero elige o crea un proyecto.");
+  let sid: string | undefined;
+  try {
+    sid = await ensureSession(directory);
+    const id = sid;
+    set((st) => ({ status: { ...st.status, [id]: "busy" }, errors: { ...st.errors, [id]: undefined } }));
+    const changed = await api.runCommand(sessionOf(id, directory), name, args, { model: state.model, agent: state.agent });
+    applyChanged(id, changed);
+  } catch (e) {
+    if (sid) {
+      const id = sid;
+      set((st) => ({ status: { ...st.status, [id]: "idle" }, errors: { ...st.errors, [id]: errMsg(e) } }));
+    } else showToast(errMsg(e));
+  }
+}
+
+// Resume la conversación para liberar espacio de contexto.
+export async function compactSession() {
+  const sid = state.sessionId;
+  const s = sid ? state.sessions[sid] : undefined;
+  if (!api || !sid || !s) return showToast("Abre una conversación para compactarla.");
+  set((st) => ({ status: { ...st.status, [sid]: "busy" }, errors: { ...st.errors, [sid]: undefined } }));
+  showToast("Compactando la conversación…");
+  try {
+    await api.compact(s, state.model);
+    if (api.version === 1) {
+      set((st) => ({ status: { ...st.status, [sid]: "idle" } }));
+      loadMessages(sid, true);
+    }
+  } catch (e) {
+    set((st) => ({ status: { ...st.status, [sid]: "idle" }, errors: { ...st.errors, [sid]: errMsg(e) } }));
+  }
+}
+
+export function setVariant(variant?: string) {
+  if (!state.model) return;
+  setModel({ ...state.model, variant });
+}
+
+// Cuánto del contexto del modelo ocupa la conversación actual.
+export function contextUsage(s: State): { used: number; limit?: number; pct?: number } | null {
+  const sid = s.sessionId;
+  const msgs = sid ? s.messages[sid] : undefined;
+  if (!msgs) return null;
+  let tokens: Message["info"]["tokens"] | undefined;
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    const t = msgs[i].info.role === "assistant" ? msgs[i].info.tokens : undefined;
+    if (t && (t.input || t.output)) {
+      tokens = t;
+      break;
+    }
+  }
+  if (!tokens) return null;
+  const used = (tokens.input ?? 0) + (tokens.output ?? 0) + (tokens.reasoning ?? 0) + (tokens.cache?.read ?? 0) + (tokens.cache?.write ?? 0);
+  const ses = sid ? s.sessions[sid] : undefined;
+  const pid = ses?.model?.providerID ?? s.model?.providerID;
+  const mid = ses?.model?.id ?? s.model?.modelID;
+  const limit = s.providers.find((p) => p.id === pid)?.models[mid ?? ""]?.limit?.context;
+  return { used, limit, pct: limit ? Math.min(100, Math.round((used / limit) * 100)) : undefined };
 }
 
 export async function abort() {

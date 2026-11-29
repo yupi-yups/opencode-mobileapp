@@ -17,7 +17,8 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { DrawerContent } from "../components/Drawer";
 import { MessageItem } from "../components/MessageItem";
-import { ModelPicker, modelName } from "../components/ModelPicker";
+import { ContextBadge, ContextSheet, handleSlash, SlashMenu } from "../components/Commands";
+import { ModelPicker, modelName, variantLabel } from "../components/ModelPicker";
 import { baseName, displayTitle, ProjectSheet } from "../components/ProjectSheet";
 import { PermissionCard, QuestionCard } from "../components/Prompts";
 import { abort, newChat, send, useStore } from "../store";
@@ -84,6 +85,7 @@ export function ChatScreen() {
   const [models, setModels] = useState(false);
   const [projects, setProjects] = useState(false);
   const [settings, setSettings] = useState(false);
+  const [contextOpen, setContextOpen] = useState(false);
   const anim = useRef(new Animated.Value(0)).current;
 
   const busy = status === "busy" || status === "retry";
@@ -108,9 +110,16 @@ export function ChatScreen() {
     return () => sub.remove();
   }, [drawer]);
 
+  const slashHandlers = { openModels: () => setModels(true), openContext: () => setContextOpen(true) };
+
   const submit = async () => {
     const t = text.trim();
-    if (!t || busy) return;
+    if (!t) return;
+    if (t.startsWith("/") && handleSlash(t, slashHandlers)) {
+      setText("");
+      return;
+    }
+    if (busy) return;
     setText("");
     try {
       await send(t);
@@ -191,12 +200,13 @@ export function ChatScreen() {
         )}
 
         <View style={[s.composerWrap, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+          <SlashMenu text={text} handlers={slashHandlers} onPick={(fill) => setText(fill ?? "")} />
           <View style={s.composer}>
             <TextInput
               testID="input"
               value={text}
               onChangeText={setText}
-              placeholder="Escribe a opencode…"
+              placeholder="Escribe a opencode… ( / para comandos)"
               placeholderTextColor={C.faint}
               multiline
               style={s.input}
@@ -207,10 +217,13 @@ export function ChatScreen() {
                 <Text style={s.chipTxt} numberOfLines={1}>
                   {modelName(providers, model)}
                 </Text>
+                {!!model?.variant && <Text style={s.chipAgent}>· {variantLabel(model.variant)}</Text>}
                 <Text style={s.chipAgent}>· {agentLabel}</Text>
                 <Ionicons name="chevron-down" size={13} color={C.faint} />
               </Pressable>
-              {busy ? (
+              <View style={{ flex: 1 }} />
+              <ContextBadge onPress={() => setContextOpen(true)} />
+              {busy && !text.trim().startsWith("/") ? (
                 <Pressable testID="btn-stop" style={[s.send, { backgroundColor: C.text }]} onPress={abort}>
                   <View style={s.stopSquare} />
                 </Pressable>
@@ -248,6 +261,7 @@ export function ChatScreen() {
       </Animated.View>
 
       <ModelPicker visible={models} onClose={() => setModels(false)} />
+      <ContextSheet visible={contextOpen} onClose={() => setContextOpen(false)} />
       <ProjectSheet
         visible={projects}
         onClose={() => {
@@ -283,7 +297,7 @@ const s = StyleSheet.create({
   composer: { backgroundColor: C.input, borderRadius: R.xl, borderWidth: 1, borderColor: C.border, paddingTop: 6, paddingHorizontal: 6, paddingBottom: 6 },
   input: { color: C.text, fontSize: 16, lineHeight: 22, maxHeight: 160, minHeight: 40, paddingHorizontal: 10, paddingTop: 8, paddingBottom: 6 },
   composerBar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 2 },
-  chip: { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 10, paddingVertical: 7, borderRadius: R.pill, backgroundColor: C.elevated, maxWidth: "78%" },
+  chip: { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 10, paddingVertical: 7, borderRadius: R.pill, backgroundColor: C.elevated, maxWidth: "68%" },
   chipTxt: { color: C.textSoft, fontSize: 13, fontWeight: "500", flexShrink: 1 },
   chipAgent: { color: C.muted, fontSize: 13 },
   send: { width: 38, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center" },

@@ -1,7 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import React, { useMemo, useState } from "react";
 import { Pressable, SectionList, StyleSheet, Text, TextInput, View } from "react-native";
-import { setAgent, setModel, useStore } from "../store";
+import { setAgent, setModel, setVariant, useStore } from "../store";
 import { C, R } from "../theme";
 import type { ModelRef } from "../types";
 import { Sheet } from "./Sheet";
@@ -11,6 +11,17 @@ export function modelName(providers: { id: string; models: Record<string, { name
   const p = providers.find((x) => x.id === m.providerID);
   return p?.models[m.modelID]?.name ?? m.modelID;
 }
+
+const VARIANT_LABEL: Record<string, string> = {
+  none: "Sin razonar",
+  minimal: "Mínimo",
+  low: "Bajo",
+  medium: "Medio",
+  high: "Alto",
+  xhigh: "Muy alto",
+  max: "Máximo",
+};
+export const variantLabel = (v?: string) => (v ? VARIANT_LABEL[v] ?? v : "Normal");
 
 const AGENT_LABEL: Record<string, { label: string; desc: string }> = {
   build: { label: "Construir", desc: "Puede editar archivos y ejecutar comandos" },
@@ -22,6 +33,9 @@ export function ModelPicker({ visible, onClose }: { visible: boolean; onClose: (
   const current = useStore((s) => s.model);
   const recent = useStore((s) => s.prefs.recentModels);
   const agents = useStore((s) => s.agents);
+  const variants = useStore((s) =>
+    s.model ? s.providers.find((p) => p.id === s.model!.providerID)?.models[s.model.modelID]?.variants ?? [] : [],
+  );
   const agent = useStore((s) => s.agent);
   const [q, setQ] = useState("");
 
@@ -67,6 +81,21 @@ export function ModelPicker({ visible, onClose }: { visible: boolean; onClose: (
           );
         })}
       </View>
+      {variants.length > 0 && (
+        <View style={{ marginBottom: 12 }}>
+          <Text style={s.label}>Razonamiento (thinking)</Text>
+          <View style={s.variants}>
+            {[undefined, ...variants].map((v) => {
+              const on = (current?.variant ?? undefined) === v;
+              return (
+                <Pressable key={v ?? "default"} onPress={() => setVariant(v)} style={[s.variant, on && s.agentOn]}>
+                  <Text style={[s.variantTxt, on && { color: C.text }]}>{variantLabel(v)}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      )}
       <View style={s.search}>
         <Ionicons name="search" size={16} color={C.faint} />
         <TextInput value={q} onChangeText={setQ} placeholder="Buscar modelo" placeholderTextColor={C.faint} style={s.searchInput} autoCorrect={false} />
@@ -103,6 +132,10 @@ export function ModelPicker({ visible, onClose }: { visible: boolean; onClose: (
 
 const s = StyleSheet.create({
   agents: { flexDirection: "row", gap: 8, marginBottom: 12 },
+  label: { color: C.muted, fontSize: 12, fontWeight: "600", marginBottom: 6, marginLeft: 2 },
+  variants: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  variant: { borderWidth: 1, borderColor: C.border, borderRadius: R.pill, paddingHorizontal: 12, paddingVertical: 7 },
+  variantTxt: { color: C.textSoft, fontSize: 13, fontWeight: "500" },
   agent: { flex: 1, borderWidth: 1, borderColor: C.border, borderRadius: R.md, padding: 10 },
   agentOn: { borderColor: C.accent, backgroundColor: C.accentSoft },
   agentTitle: { color: C.textSoft, fontWeight: "600", fontSize: 14 },

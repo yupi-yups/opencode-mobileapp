@@ -7,7 +7,11 @@ export type Connection = {
   apiVersion?: 1 | 2; // versión de opencode detectada al vincular
 };
 
-export type ModelRef = { providerID: string; modelID: string };
+export type ModelRef = { providerID: string; modelID: string; variant?: string };
+
+export type Tokens = { input: number; output: number; reasoning?: number; cache?: { read: number; write: number } };
+
+export type Command = { name: string; description?: string; builtin?: boolean };
 
 export type Session = {
   id: string;
@@ -29,6 +33,8 @@ export type MessageInfo = {
   providerID?: string;
   agent?: string;
   model?: ModelRef;
+  tokens?: Tokens;
+  summary?: boolean;
   error?: { name: string; data?: { message?: string } };
 };
 
@@ -60,7 +66,7 @@ export type Message = { info: MessageInfo; parts: Part[] };
 export type Provider = {
   id: string;
   name: string;
-  models: Record<string, { id: string; name: string; providerID: string }>;
+  models: Record<string, { id: string; name: string; providerID: string; variants?: string[]; limit?: { context?: number } }>;
 };
 
 export type Agent = { name: string; mode: string; hidden?: boolean; description?: string };

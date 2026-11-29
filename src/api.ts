@@ -1,6 +1,7 @@
 import { encodeBase64 } from "./base64";
 import type {
   Agent,
+  Command,
   Connection,
   FileEntry,
   Message,
@@ -49,6 +50,9 @@ export interface OpencodeApi {
   replyPermission(directory: string, p: PermissionRequest, reply: "once" | "always" | "reject"): Promise<unknown>;
   replyQuestion(directory: string, q: QuestionRequest, answers: string[][]): Promise<unknown>;
   rejectQuestion(directory: string, q: QuestionRequest): Promise<unknown>;
+  commands(directory: string): Promise<Command[]>;
+  runCommand(session: Session, name: string, args: string, opts: { model?: ModelRef; agent?: string }): Promise<Partial<Session> | void>;
+  compact(session: Session, model?: ModelRef): Promise<unknown>;
 }
 
 export abstract class BaseApi {
@@ -153,7 +157,36 @@ export class Api extends BaseApi implements OpencodeApi {
   async prompt(session: Session, body: { text: string; model?: ModelRef; agent?: string }) {
     await this.req<void>("POST", `/session/${session.id}/prompt_async`, {
       query: { directory: session.directory },
-      body: { model: body.model, agent: body.agent, parts: [{ type: "text", text: body.text }] },
+      body: {
+        model: body.model ? { providerID: body.model.providerID, modelID: body.model.modelID } : undefined,
+        variant: body.model?.variant,
+        agent: body.agent,
+        parts: [{ type: "text", text: body.text }],
+      },
+    });
+  }
+  async commands(directory: string) {
+    return arr<any>(await this.req("GET", "/command", { query: { directory } })).map((c) => ({ name: c.name, description: c.description }));
+  }
+  async runCommand(session: Session, name: string, args: string, opts: { model?: ModelRef; agent?: string }) {
+    // En v1 la llamada espera a que el comando termine; el progreso llega por eventos.
+    await this.req("POST", `/session/${session.id}/command`, {
+      query: { directory: session.directory },
+      body: {
+        command: name,
+        arguments: args,
+        agent: opts.agent,
+        model: opts.model ? `${opts.model.providerID}/${opts.model.modelID}` : undefined,
+        variant: opts.model?.variant,
+      },
+      timeout: 30 * 60 * 1000,
+    });
+  }
+  compact(session: Session, model?: ModelRef) {
+    return this.req("POST", `/session/${session.id}/summarize`, {
+      query: { directory: session.directory },
+      body: { providerID: model?.providerID, modelID: model?.modelID },
+      timeout: 30 * 60 * 1000,
     });
   }
   abort(directory: string, id: string) {
@@ -179,7 +212,19 @@ export class Api extends BaseApi implements OpencodeApi {
       timeout: 30000,
     });
     const connected = new Set(arr<string>(r?.connected));
-    return { providers: arr<Provider>(r?.all).filter((p) => connected.has(p.id) && p.models), defaults: r?.default ?? {} };
+    const providers = arr<any>(r?.all)
+      .filter((p) => connected.has(p.id) && p.models)
+      .map((p) => ({
+        id: p.id,
+        name: p.name ?? p.id,
+        models: Object.fromEntries(
+          Object.entries(p.models as Record<string, any>).map(([k, m]) => [
+            k,
+            { id: m.id ?? k, name: m.name ?? k, providerID: p.id, variants: Object.keys(m.variants ?? {}), limit: m.limit },
+          ]),
+        ),
+      })) as Provider[];
+    return { providers, defaults: r?.default ?? {} };
   }
   async agents(directory?: string) {
     return arr<Agent>(await this.req("GET", "/agent", { query: { directory } }));

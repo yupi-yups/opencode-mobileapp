@@ -1,12 +1,16 @@
 // Cliente para opencode v2 (rutas /api/*). Convierte todo al formato interno
 // de la app (el mismo de v1), para que las pantallas no cambien.
 import { type AppEvent, BaseApi, type OpencodeApi } from "./api";
-import type { Agent, FileEntry, Message, ModelRef, Part, PermissionRequest, Provider, QuestionRequest, Session } from "./types";
+import type { Agent, Command, FileEntry, Message, ModelRef, Part, PermissionRequest, Provider, QuestionRequest, Session } from "./types";
 
 const list = <T,>(r: any): T[] => (Array.isArray(r) ? r : Array.isArray(r?.data) ? r.data : []);
 const loc = (directory?: string) => (directory ? { "location[directory]": directory } : {});
-const ref = (m?: { id?: string; modelID?: string; providerID?: string }): ModelRef | undefined =>
-  m?.providerID && (m.modelID || m.id) ? { providerID: m.providerID, modelID: (m.modelID || m.id)! } : undefined;
+const ref = (m?: { id?: string; modelID?: string; providerID?: string; variant?: string }): ModelRef | undefined =>
+  m?.providerID && (m.modelID || m.id)
+    ? { providerID: m.providerID, modelID: (m.modelID || m.id)!, variant: m.variant && m.variant !== "default" ? m.variant : undefined }
+    : undefined;
+const v2model = (m: ModelRef) => ({ id: m.modelID, providerID: m.providerID, ...(m.variant ? { variant: m.variant } : {}) });
+const sameVariant = (a?: string, b?: string) => (a && a !== "default" ? a : undefined) === (b && b !== "default" ? b : undefined);
 
 function toSession(s: any, created?: number): Session {
   const now = Date.now();
@@ -80,9 +84,16 @@ function toMessage(m: any, sessionID: string): Message | null {
         model: ref(m.model),
         modelID: m.model?.id,
         providerID: m.model?.providerID,
+        tokens: m.tokens,
         error: err ? { name: err.type ?? "Error", data: { message: err.message } } : undefined,
       },
       parts,
+    };
+  }
+  if (m.type === "compaction" && m.status !== "failed") {
+    return {
+      info: { ...base, role: "assistant", tokens: m.tokens, summary: true },
+      parts: [{ id: m.id + ":compaction", messageID: m.id, sessionID, type: "compaction", text: m.status === "running" ? "running" : "" }],
     };
   }
   if (m.type === "shell") {
@@ -173,7 +184,7 @@ export class ApiV2 extends BaseApi implements OpencodeApi {
       body: {
         title: body.title,
         agent: body.agent,
-        model: body.model ? { id: body.model.modelID, providerID: body.model.providerID } : undefined,
+        model: body.model ? v2model(body.model) : undefined,
         location: { directory },
       },
     });
@@ -192,19 +203,35 @@ export class ApiV2 extends BaseApi implements OpencodeApi {
       .map((m) => toMessage(m, id))
       .filter((m): m is Message => !!m);
   }
-  async prompt(session: Session, body: { text: string; model?: ModelRef; agent?: string }) {
+  // Aplica a la sesión el modelo, nivel de razonamiento y modo elegidos en la app.
+  private async ensure(session: Session, opts: { model?: ModelRef; agent?: string }) {
     const changed: Partial<Session> = {};
-    const m = body.model;
-    if (m && (session.model?.providerID !== m.providerID || session.model?.id !== m.modelID)) {
-      await this.req("POST", `/api/session/${session.id}/model`, { body: { model: { id: m.modelID, providerID: m.providerID } } });
-      changed.model = { id: m.modelID, providerID: m.providerID };
+    const m = opts.model;
+    if (m && (session.model?.providerID !== m.providerID || session.model?.id !== m.modelID || !sameVariant(session.model?.variant, m.variant))) {
+      await this.req("POST", `/api/session/${session.id}/model`, { body: { model: v2model(m) } });
+      changed.model = { id: m.modelID, providerID: m.providerID, variant: m.variant };
     }
-    if (body.agent && session.agent !== body.agent) {
-      await this.req("POST", `/api/session/${session.id}/agent`, { body: { agent: body.agent } });
-      changed.agent = body.agent;
+    if (opts.agent && session.agent !== opts.agent) {
+      await this.req("POST", `/api/session/${session.id}/agent`, { body: { agent: opts.agent } });
+      changed.agent = opts.agent;
     }
+    return changed;
+  }
+  async prompt(session: Session, body: { text: string; model?: ModelRef; agent?: string }) {
+    const changed = await this.ensure(session, body);
     await this.req("POST", `/api/session/${session.id}/prompt`, { body: { text: body.text } });
     return changed;
+  }
+  async commands(directory: string) {
+    return list<any>(await this.req("GET", "/api/command", { query: loc(directory) })).map((c) => ({ name: c.name, description: c.description }) as Command);
+  }
+  async runCommand(session: Session, name: string, args: string, opts: { model?: ModelRef; agent?: string }) {
+    const changed = await this.ensure(session, opts);
+    await this.req("POST", `/api/session/${session.id}/command`, { body: { name, text: args } });
+    return changed;
+  }
+  compact(session: Session) {
+    return this.req("POST", `/api/session/${session.id}/compact`, { body: {} });
   }
   abort(_directory: string, id: string) {
     return this.req("POST", `/api/session/${id}/interrupt`);
@@ -240,7 +267,13 @@ export class ApiV2 extends BaseApi implements OpencodeApi {
       const modelID = m.modelID ?? m.id;
       if (!pid || !modelID) continue;
       if (!map.has(pid)) map.set(pid, { id: pid, name: names.get(pid) ?? pid, models: {} });
-      map.get(pid)!.models[modelID] = { id: modelID, name: m.name ?? modelID, providerID: pid };
+      map.get(pid)!.models[modelID] = {
+        id: modelID,
+        name: m.name ?? modelID,
+        providerID: pid,
+        variants: list<any>(m.variants).map((v) => v.id).filter((v: string) => v && v !== "default"),
+        limit: m.limit,
+      };
     }
     const d = def?.data;
     const defaults: Record<string, string> = d?.providerID ? { [d.providerID]: d.modelID ?? d.id } : {};
@@ -333,6 +366,17 @@ export class ApiV2 extends BaseApi implements OpencodeApi {
         ];
       case "session.step.started":
         return [ev("message.updated", { info: { id: aid, sessionID: sid, role: "assistant", time: { created: at } } })];
+      case "session.step.ended":
+        return d.tokens ? [ev("message.updated", { info: { id: aid, sessionID: sid, role: "assistant", tokens: d.tokens } })] : [];
+      case "session.compaction.started":
+        return [ev("session.status", { sessionID: sid, status: { type: "busy" } })];
+      case "session.compaction.ended":
+        return [ev("session.status", { sessionID: sid, status: { type: "idle" } }), ev("app.reload-messages", { sessionID: sid })];
+      case "session.compaction.failed":
+        return [
+          ev("session.error", { sessionID: sid, error: { name: "Error", data: { message: "No se pudo compactar: " + (d.error?.message ?? "") } } }),
+          ev("app.reload-messages", { sessionID: sid }),
+        ];
       case "session.step.failed":
         return [
           ev("message.updated", {
