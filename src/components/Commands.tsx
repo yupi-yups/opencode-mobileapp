@@ -17,8 +17,15 @@ export function SlashMenu({ text, onPick, handlers }: { text: string; onPick: (f
     if (query === null) return [];
     const app = APP_COMMANDS.filter((c) => c.name.startsWith(query) || c.aliases.some((a) => a.startsWith(query)));
     const srv = serverCommands
-      .filter((c) => c.name.toLowerCase().startsWith(query) && !APP_COMMANDS.some((a) => a.name === c.name))
-      .map((c) => ({ ...c, icon: "terminal-outline" as const }));
+      .filter((c) => !APP_COMMANDS.some((a) => a.name === c.name))
+      .map((c) => {
+        // Busca al inicio del nombre, de cada parte (checkmk:analyze_host → "analyze", "host") o en la descripción.
+        const n = c.name.toLowerCase();
+        const score = !query || n.startsWith(query) ? 0 : n.split(/[:_\-]/).some((w) => w.startsWith(query)) ? 1 : n.includes(query) ? 2 : (c.description ?? "").toLowerCase().includes(query) ? 3 : -1;
+        return { ...c, icon: "terminal-outline" as const, score };
+      })
+      .filter((c) => c.score >= 0)
+      .sort((x, y) => x.score - y.score);
     return [...app, ...srv];
   }, [query, serverCommands]);
   if (!items.length) return null;
