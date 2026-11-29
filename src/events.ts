@@ -1,7 +1,6 @@
 import EventSource from "react-native-sse";
-import type { Api } from "./api";
+import type { AppEvent, OpencodeApi } from "./api";
 
-export type GlobalEvent = { directory?: string; payload: { type: string; properties: any } };
 
 // Escucha el flujo de eventos global de opencode (todas las carpetas a la vez).
 // Se reconecta solo si se corta, y reinicia la conexión periódicamente para no
@@ -13,8 +12,8 @@ export class EventStream {
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
-    private api: Api,
-    private onEvent: (e: GlobalEvent) => void,
+    private api: OpencodeApi,
+    private onEvent: (e: AppEvent) => void,
     private onStatus: (connected: boolean) => void,
   ) {}
 
@@ -50,7 +49,7 @@ export class EventStream {
   private open() {
     this.received = 0;
     this.lastMessage = Date.now();
-    const es = new EventSource(this.api.url("/global/event"), {
+    const es = new EventSource(this.api.url(this.api.eventPath), {
       headers: { Authorization: this.api.authHeader },
       pollingInterval: 0, // la reconexión la manejamos nosotros
       timeout: 0,
@@ -62,9 +61,11 @@ export class EventStream {
       if (!ev?.data) return;
       this.received += ev.data.length;
       try {
-        const parsed = JSON.parse(ev.data);
-        const evt: GlobalEvent = parsed.payload ? parsed : { payload: parsed };
-        this.onEvent(evt);
+        for (const evt of this.api.translate(JSON.parse(ev.data))) {
+          try {
+            this.onEvent(evt);
+          } catch {}
+        }
       } catch {}
       if (this.received > 3_000_000) this.scheduleReconnect(0);
     });

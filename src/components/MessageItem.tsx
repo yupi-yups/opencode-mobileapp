@@ -7,6 +7,9 @@ import { Markdown } from "./Markdown";
 
 const TOOL_META: Record<string, { icon: keyof typeof Ionicons.glyphMap; label: string }> = {
   bash: { icon: "terminal-outline", label: "Terminal" },
+  shell: { icon: "terminal-outline", label: "Terminal" },
+  execute: { icon: "terminal-outline", label: "Ejecutar" },
+  subagent: { icon: "git-branch-outline", label: "Subagente" },
   read: { icon: "document-text-outline", label: "Leer" },
   edit: { icon: "create-outline", label: "Editar" },
   write: { icon: "save-outline", label: "Escribir" },

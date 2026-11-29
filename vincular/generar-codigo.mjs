@@ -5,7 +5,7 @@
 //   node generar-codigo.mjs
 //
 // Lee la misma configuración que "opencode serve":
-//   OPENCODE_SERVER_PASSWORD   contraseña del servidor (obligatoria para usarlo fuera de casa)
+//   OPENCODE_PASSWORD          contraseña del servidor (en v1: OPENCODE_SERVER_PASSWORD)
 //   OPENCODE_SERVER_USERNAME   usuario (por defecto "opencode")
 //   OPENCODE_PORT              puerto (por defecto 4096)
 //   OPENCODE_PUBLIC_URL        dirección completa a usar, si quieres fijarla a mano
@@ -61,7 +61,7 @@ export function crearCodigo(opciones = {}) {
   const datos = {
     u: url,
     n: opciones.username ?? process.env.OPENCODE_SERVER_USERNAME ?? "opencode",
-    p: opciones.password ?? process.env.OPENCODE_SERVER_PASSWORD ?? "",
+    p: opciones.password ?? process.env.OPENCODE_PASSWORD ?? process.env.OPENCODE_SERVER_PASSWORD ?? "",
     name: opciones.name ?? os.hostname(),
     bot: opciones.bot ?? process.env.TELEGRAM_BOT_USERNAME ?? undefined,
   };
@@ -71,7 +71,7 @@ export function crearCodigo(opciones = {}) {
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const { codigo, url, conClave } = crearCodigo();
   console.log("\nServidor: " + url);
-  if (!conClave) console.log("⚠  Sin contraseña: define OPENCODE_SERVER_PASSWORD antes de iniciar opencode.");
+  if (!conClave) console.log("⚠  Sin contraseña: define OPENCODE_PASSWORD (o en v2: opencode service get password).");
   console.log("\nCopia este código en la app OpenCode Móvil:\n");
   console.log(codigo + "\n");
 }

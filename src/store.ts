@@ -1,6 +1,7 @@
 import { useRef, useSyncExternalStore } from "react";
-import { Api } from "./api";
-import { EventStream, type GlobalEvent } from "./events";
+import { Api, type AppEvent, type OpencodeApi } from "./api";
+import { EventStream } from "./events";
+import { ApiV2, detectVersion } from "./v2";
 import { loadConnection, loadPrefs, saveConnection, savePrefs, type Prefs } from "./storage";
 import type {
   Agent,
@@ -82,7 +83,7 @@ export function useStore<T>(selector: (s: State) => T): T {
   });
 }
 
-let api: Api | null = null;
+let api: OpencodeApi | null = null;
 let stream: EventStream | null = null;
 export const getApi = () => api;
 
@@ -113,23 +114,42 @@ export async function init() {
     agent: prefs.agent ?? "build",
     directory: prefs.lastDirectory,
   });
-  if (conn) connect(conn);
+  if (conn) {
+    connect(conn);
+    // Revisa en segundo plano si opencode cambió de versión desde que se vinculó.
+    detectVersion(new Api(conn))
+      .then(async (v) => {
+        if (v !== conn.apiVersion && getState().conn?.url === conn.url) {
+          const updated = { ...conn, apiVersion: v };
+          await saveConnection(updated);
+          connect(updated);
+        }
+      })
+      .catch(() => {});
+  }
   set({ ready: true });
 }
 
-export async function testConnection(conn: Connection) {
-  const a = new Api(conn);
+function makeApi(conn: Connection): OpencodeApi {
+  return conn.apiVersion === 2 ? new ApiV2(conn) : new Api(conn);
+}
+
+// Detecta la versión de opencode y comprueba que la contraseña funcione.
+export async function testConnection(conn: Connection): Promise<Connection> {
+  const apiVersion = await detectVersion(new Api(conn));
+  const full = { ...conn, apiVersion };
+  const a = makeApi(full);
   const h = await a.health();
   if (!h?.healthy) throw new Error("El servidor respondió, pero no parece ser opencode.");
   // Prueba también una ruta protegida para validar la contraseña.
   await a.pathInfo();
-  return h.version;
+  return full;
 }
 
 export async function pair(conn: Connection) {
-  await testConnection(conn);
-  await saveConnection(conn);
-  connect(conn);
+  const full = await testConnection(conn);
+  await saveConnection(full);
+  connect(full);
 }
 
 export async function unpair() {
@@ -154,7 +174,7 @@ export async function unpair() {
 }
 
 function connect(conn: Connection) {
-  api = new Api(conn);
+  api = makeApi(conn);
   set({ conn });
   stream?.stop();
   stream = new EventStream(api, handleEvent, (online) => {
@@ -194,8 +214,14 @@ export async function refreshSessions() {
   try {
     const list = await api.listSessions();
     const sessions: Record<string, Session> = {};
-    for (const s of list) if (!s.parentID && !s.time?.archived) sessions[s.id] = s;
+    for (const s of list) if (s?.id && !s.parentID && !s.time?.archived) sessions[s.id] = s;
     set({ sessions, sessionsLoaded: true });
+    if (api instanceof ApiV2) {
+      api
+        .busySessions()
+        .then((ids) => set((st) => ({ status: { ...st.status, ...Object.fromEntries(ids.map((i) => [i, "busy"])) } })))
+        .catch(() => {});
+    }
     if (!state.prefs.lastDirectory && !state.directory && list[0]) set({ directory: list[0].directory });
   } catch (e) {
     set({ sessionsLoaded: true });
@@ -265,16 +291,8 @@ export async function createProjectFolder(parent: string, name: string) {
   const clean = name.trim();
   if (!/^[\w.\- áéíóúñÁÉÍÓÚÑ]+$/.test(clean) || clean === "." || clean === "..")
     throw new Error("Usa solo letras, números, espacios, guiones o puntos en el nombre.");
-  // opencode no tiene un comando para crear carpetas, así que usamos una sesión
-  // temporal en la carpeta padre para ejecutar mkdir + git init, y luego la borramos.
-  const tmp = await api.createSession(parent, { title: "Crear proyecto" });
   const safe = clean.replace(/'/g, "");
-  try {
-    await api.shell(parent, tmp.id, `mkdir -p '${safe}' && cd '${safe}' && (git init -q 2>/dev/null || true) && pwd`, "build", state.model);
-  } finally {
-    api.deleteSession(parent, tmp.id).catch(() => {});
-  }
-  const dir = parent.replace(/\/+$/, "") + "/" + safe;
+  const dir = await api.makeFolder(parent, safe, state.model);
   addProject(dir);
   return dir;
 }
@@ -318,8 +336,8 @@ export async function renameSession(id: string, title: string) {
   const s = state.sessions[id];
   if (!api || !s) return;
   try {
-    const updated = await api.renameSession(s.directory, id, title);
-    set((st) => ({ sessions: { ...st.sessions, [id]: { ...s, ...updated } } }));
+    await api.renameSession(s.directory, id, title);
+    set((st) => ({ sessions: { ...st.sessions, [id]: { ...(st.sessions[id] ?? s), title } } }));
   } catch (e) {
     showToast(errMsg(e));
   }
@@ -352,7 +370,7 @@ export async function send(text: string) {
   let id = state.sessionId;
   try {
     if (!id) {
-      const s = await api.createSession(directory, { agent: state.agent });
+      const s = await api.createSession(directory, { agent: state.agent, model: state.model });
       id = s.id;
       set((st) => ({
         sessions: { ...st.sessions, [s.id]: s },
@@ -363,7 +381,10 @@ export async function send(text: string) {
     }
     const sid = id;
     set((st) => ({ status: { ...st.status, [sid]: "busy" }, errors: { ...st.errors, [sid]: undefined } }));
-    await api.prompt(directory, sid, { text, model: state.model, agent: state.agent });
+    const ses = state.sessions[sid] ?? { id: sid, title: "", directory, time: { created: Date.now(), updated: Date.now() } };
+    const changed = await api.prompt(ses, { text, model: state.model, agent: state.agent });
+    if (changed && Object.keys(changed).length)
+      set((st) => (st.sessions[sid] ? { sessions: { ...st.sessions, [sid]: { ...st.sessions[sid], ...changed } } } : {}));
   } catch (e) {
     if (id) {
       const sid = id;
@@ -405,7 +426,7 @@ export async function replyPermission(p: PermissionRequest, reply: "once" | "alw
     return { permissions };
   });
   try {
-    await api.replyPermission(dir, p.id, reply);
+    await api.replyPermission(dir, p, reply);
   } catch (e) {
     showToast(errMsg(e));
   }
@@ -421,8 +442,8 @@ export async function replyQuestion(q: QuestionRequest, answers: string[][] | nu
     return { questions };
   });
   try {
-    if (answers) await api.replyQuestion(dir, q.id, answers);
-    else await api.rejectQuestion(dir, q.id);
+    if (answers) await api.replyQuestion(dir, q, answers);
+    else await api.rejectQuestion(dir, q);
   } catch (e) {
     showToast(errMsg(e));
   }
@@ -455,18 +476,24 @@ function withPart(msgs: Message[], messageID: string, sessionID: string, partID:
   return list;
 }
 
-function handleEvent(e: GlobalEvent) {
-  const { type, properties: p } = e.payload ?? ({} as any);
+function handleEvent(e: AppEvent) {
+  const { type, properties: p } = e ?? ({} as any);
   if (!type || !p) return;
   switch (type) {
     case "session.created":
     case "session.updated": {
       const info: Session = p.info;
-      if (!info || info.parentID) return;
+      if (!info?.id || info.parentID) return;
+      const known = state.sessions[info.id];
+      // Si llega un cambio parcial de una sesión que no conocemos, recargamos la lista.
+      if (!known && !(info.directory && info.time)) {
+        refreshSessions();
+        return;
+      }
       set((st) => {
         const sessions = { ...st.sessions };
         if (info.time?.archived) delete sessions[info.id];
-        else sessions[info.id] = { ...sessions[info.id], ...info };
+        else sessions[info.id] = { ...sessions[info.id], ...info, time: { ...sessions[info.id]?.time, ...info.time, updated: info.time?.updated ?? Date.now() } };
         return { sessions };
       });
       return;
@@ -534,6 +561,12 @@ function handleEvent(e: GlobalEvent) {
         delete permissions[p.requestID ?? p.permissionID ?? p.id];
         return { permissions };
       });
+      return;
+    case "app.refresh-sessions":
+      refreshSessions();
+      return;
+    case "app.reload-messages":
+      if (state.messages[p.sessionID]) loadMessages(p.sessionID, true);
       return;
     case "question.asked":
       set((st) => ({ questions: { ...st.questions, [p.id]: p } }));

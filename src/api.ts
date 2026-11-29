@@ -19,9 +19,39 @@ export class ApiError extends Error {
   }
 }
 
-type Query = Record<string, string | number | boolean | undefined>;
+export type Query = Record<string, string | number | boolean | undefined>;
 
-export class Api {
+// Evento ya traducido al formato interno de la app (el de opencode v1).
+export type AppEvent = { type: string; properties: any };
+
+// Lo que la app necesita de opencode, sea v1 o v2.
+export interface OpencodeApi {
+  readonly version: 1 | 2;
+  readonly eventPath: string;
+  readonly authHeader: string;
+  url(path: string, query?: Query): string;
+  translate(raw: any): AppEvent[];
+  health(): Promise<{ healthy: boolean; version: string }>;
+  pathInfo(): Promise<{ home: string; directory: string }>;
+  listSessions(): Promise<Session[]>;
+  createSession(directory: string, body: { title?: string; agent?: string; model?: ModelRef }): Promise<Session>;
+  renameSession(directory: string, id: string, title: string): Promise<unknown>;
+  deleteSession(directory: string, id: string): Promise<unknown>;
+  messages(directory: string, id: string): Promise<Message[]>;
+  prompt(session: Session, body: { text: string; model?: ModelRef; agent?: string }): Promise<Partial<Session> | void>;
+  abort(directory: string, id: string): Promise<unknown>;
+  makeFolder(parent: string, name: string, model?: ModelRef): Promise<string>;
+  providers(directory?: string): Promise<{ providers: Provider[]; defaults: Record<string, string> }>;
+  agents(directory?: string): Promise<Agent[]>;
+  listDir(directory: string): Promise<FileEntry[]>;
+  permissions(directory: string): Promise<PermissionRequest[]>;
+  questions(directory: string): Promise<QuestionRequest[]>;
+  replyPermission(directory: string, p: PermissionRequest, reply: "once" | "always" | "reject"): Promise<unknown>;
+  replyQuestion(directory: string, q: QuestionRequest, answers: string[][]): Promise<unknown>;
+  rejectQuestion(directory: string, q: QuestionRequest): Promise<unknown>;
+}
+
+export abstract class BaseApi {
   constructor(public conn: Connection) {}
 
   get authHeader() {
@@ -36,9 +66,13 @@ export class Api {
     return this.conn.url + path + (qs ? "?" + qs : "");
   }
 
-  async req<T>(method: string, path: string, opts: { query?: Query; body?: unknown; timeout?: number } = {}): Promise<T> {
+  async req<T>(
+    method: string,
+    path: string,
+    opts: { query?: Query; body?: unknown; timeout?: number; headers?: Record<string, string> } = {},
+  ): Promise<T> {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), opts.timeout ?? 20000);
+    const timer = setTimeout(() => ctrl.abort(), opts.timeout ?? 25000);
     let res: Response;
     try {
       res = await fetch(this.url(path, opts.query), {
@@ -47,6 +81,7 @@ export class Api {
           Authorization: this.authHeader,
           Accept: "application/json",
           ...(opts.body !== undefined ? { "Content-Type": "application/json" } : {}),
+          ...opts.headers,
         },
         body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
         signal: ctrl.signal,
@@ -54,8 +89,8 @@ export class Api {
     } catch (e: any) {
       throw new ApiError(
         e?.name === "AbortError"
-          ? "El servidor no respondió a tiempo. ¿Está encendido el computador y conectado a la misma red o Tailscale?"
-          : "No se pudo conectar con opencode. Revisa que el computador esté encendido y en la misma red o Tailscale.",
+          ? "El servidor no respondió a tiempo. ¿Está encendido el computador y conectado a NetBird o Tailscale?"
+          : "No se pudo conectar con opencode. Revisa que el computador esté encendido y que NetBird o Tailscale esté activo en el teléfono.",
         0,
       );
     } finally {
@@ -72,24 +107,39 @@ export class Api {
       throw new ApiError(msg, res.status);
     }
     if (!text) return undefined as T;
+    if (/^\s*</.test(text)) throw new ApiError(`El servidor respondió una página web en ${path} (ruta no disponible).`, 404);
     try {
       return JSON.parse(text) as T;
     } catch {
       return text as unknown as T;
     }
   }
+}
+
+// ---------------- opencode v1 ----------------
+
+const arr = <T,>(x: unknown): T[] => (Array.isArray(x) ? (x as T[]) : []);
+
+export class Api extends BaseApi implements OpencodeApi {
+  readonly version = 1 as const;
+  readonly eventPath = "/global/event";
+
+  translate(raw: any): AppEvent[] {
+    const p = raw?.payload ?? raw;
+    return p?.type ? [{ type: p.type, properties: p.properties ?? {} }] : [];
+  }
 
   health() {
-    return this.req<{ healthy: boolean; version: string }>("GET", "/global/health", { timeout: 8000 });
+    return this.req<{ healthy: boolean; version: string }>("GET", "/global/health", { timeout: 10000 });
   }
   pathInfo() {
     return this.req<{ home: string; directory: string }>("GET", "/path");
   }
-  listSessions() {
-    return this.req<Session[]>("GET", "/experimental/session", { query: { roots: true, limit: 300 } });
+  async listSessions() {
+    return arr<Session>(await this.req("GET", "/experimental/session", { query: { roots: true, limit: 300 } }));
   }
-  createSession(directory: string, body: { title?: string; agent?: string } = {}) {
-    return this.req<Session>("POST", "/session", { query: { directory }, body });
+  createSession(directory: string, body: { title?: string; agent?: string; model?: ModelRef } = {}) {
+    return this.req<Session>("POST", "/session", { query: { directory }, body: { title: body.title, agent: body.agent } });
   }
   renameSession(directory: string, id: string, title: string) {
     return this.req<Session>("PATCH", `/session/${id}`, { query: { directory }, body: { title } });
@@ -97,52 +147,59 @@ export class Api {
   deleteSession(directory: string, id: string) {
     return this.req<boolean>("DELETE", `/session/${id}`, { query: { directory } });
   }
-  messages(directory: string, id: string) {
-    return this.req<Message[]>("GET", `/session/${id}/message`, { query: { directory, limit: 200 }, timeout: 30000 });
+  async messages(directory: string, id: string) {
+    return arr<Message>(await this.req("GET", `/session/${id}/message`, { query: { directory, limit: 200 }, timeout: 40000 }));
   }
-  prompt(directory: string, id: string, body: { text: string; model?: ModelRef; agent?: string }) {
-    return this.req<void>("POST", `/session/${id}/prompt_async`, {
-      query: { directory },
+  async prompt(session: Session, body: { text: string; model?: ModelRef; agent?: string }) {
+    await this.req<void>("POST", `/session/${session.id}/prompt_async`, {
+      query: { directory: session.directory },
       body: { model: body.model, agent: body.agent, parts: [{ type: "text", text: body.text }] },
     });
   }
   abort(directory: string, id: string) {
     return this.req<boolean>("POST", `/session/${id}/abort`, { query: { directory } });
   }
-  shell(directory: string, id: string, command: string, agent = "build", model?: ModelRef) {
-    return this.req<Message>("POST", `/session/${id}/shell`, {
-      query: { directory },
-      body: { agent, model, command },
-      timeout: 30000,
-    });
+  async makeFolder(parent: string, name: string, model?: ModelRef) {
+    // v1 no tiene un comando para crear carpetas: usamos una sesión temporal.
+    const tmp = await this.createSession(parent, { title: "Crear proyecto" });
+    try {
+      await this.req("POST", `/session/${tmp.id}/shell`, {
+        query: { directory: parent },
+        body: { agent: "build", model, command: `mkdir -p '${name}' && cd '${name}' && (git init -q 2>/dev/null || true) && pwd` },
+        timeout: 30000,
+      });
+    } finally {
+      this.deleteSession(parent, tmp.id).catch(() => {});
+    }
+    return parent.replace(/\/+$/, "") + "/" + name;
   }
   async providers(directory?: string) {
     const r = await this.req<{ all: Provider[]; connected: string[]; default: Record<string, string> }>("GET", "/provider", {
       query: { directory },
       timeout: 30000,
     });
-    const connected = new Set(r.connected);
-    return { providers: r.all.filter((p) => connected.has(p.id)), defaults: r.default };
+    const connected = new Set(arr<string>(r?.connected));
+    return { providers: arr<Provider>(r?.all).filter((p) => connected.has(p.id) && p.models), defaults: r?.default ?? {} };
   }
-  agents(directory?: string) {
-    return this.req<Agent[]>("GET", "/agent", { query: { directory } });
+  async agents(directory?: string) {
+    return arr<Agent>(await this.req("GET", "/agent", { query: { directory } }));
   }
-  listDir(directory: string) {
-    return this.req<FileEntry[]>("GET", "/file", { query: { directory, path: "." } });
+  async listDir(directory: string) {
+    return arr<FileEntry>(await this.req("GET", "/file", { query: { directory, path: "." } }));
   }
-  permissions(directory: string) {
-    return this.req<PermissionRequest[]>("GET", "/permission", { query: { directory } });
+  async permissions(directory: string) {
+    return arr<PermissionRequest>(await this.req("GET", "/permission", { query: { directory } }));
   }
-  questions(directory: string) {
-    return this.req<QuestionRequest[]>("GET", "/question", { query: { directory } });
+  async questions(directory: string) {
+    return arr<QuestionRequest>(await this.req("GET", "/question", { query: { directory } }));
   }
-  replyPermission(directory: string, requestID: string, reply: "once" | "always" | "reject") {
-    return this.req<boolean>("POST", `/permission/${requestID}/reply`, { query: { directory }, body: { reply } });
+  replyPermission(directory: string, p: PermissionRequest, reply: "once" | "always" | "reject") {
+    return this.req<boolean>("POST", `/permission/${p.id}/reply`, { query: { directory }, body: { reply } });
   }
-  replyQuestion(directory: string, requestID: string, answers: string[][]) {
-    return this.req<boolean>("POST", `/question/${requestID}/reply`, { query: { directory }, body: { answers } });
+  replyQuestion(directory: string, q: QuestionRequest, answers: string[][]) {
+    return this.req<boolean>("POST", `/question/${q.id}/reply`, { query: { directory }, body: { answers } });
   }
-  rejectQuestion(directory: string, requestID: string) {
-    return this.req<boolean>("POST", `/question/${requestID}/reject`, { query: { directory } });
+  rejectQuestion(directory: string, q: QuestionRequest) {
+    return this.req<boolean>("POST", `/question/${q.id}/reject`, { query: { directory } });
   }
 }

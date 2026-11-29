@@ -4,6 +4,7 @@ export type Connection = {
   password: string;
   name?: string; // nombre del equipo
   bot?: string; // usuario del bot de Telegram (sin @)
+  apiVersion?: 1 | 2; // versión de opencode detectada al vincular
 };
 
 export type ModelRef = { providerID: string; modelID: string };
@@ -81,6 +82,12 @@ export type QuestionInfo = {
   custom?: boolean;
 };
 
-export type QuestionRequest = { id: string; sessionID: string; questions: QuestionInfo[] };
+export type QuestionRequest = {
+  id: string;
+  sessionID: string;
+  questions: QuestionInfo[];
+  // Solo opencode v2: cómo convertir cada respuesta al formulario original.
+  fields?: { key: string; type: string; options?: { value: string; label: string }[] }[];
+};
 
 export type FileEntry = { name: string; path: string; absolute: string; type: "file" | "directory" };
