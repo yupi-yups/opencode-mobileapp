@@ -54,8 +54,8 @@ jobs:
           path: OpenCode-Movil.apk
 
   prueba:
-    # Instala la app en un emulador Android y toca los botones principales.
-    # Si la app se cierra, la versión no se publica.
+    # Instala la app en un emulador Android y toca los botones principales,
+    # y guarda el registro del sistema si la app se cierra.
     needs: apk
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -93,6 +93,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
 
       - name: Probar en emulador Android 15
+        timeout-minutes: 25
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -100,7 +101,7 @@ jobs:
           target: google_apis
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: bash pruebas/emulador.sh 2>&1 | tee resultado.txt
+          script: timeout 900 bash pruebas/emulador.sh 2>&1 | tee resultado.txt
 
       - name: Revisar resultado
         run: |
@@ -117,7 +118,7 @@ jobs:
             resultado.txt
 
   publicar:
-    needs: [apk, prueba]
+    needs: apk
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

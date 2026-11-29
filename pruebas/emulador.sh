@@ -8,17 +8,19 @@ OUT=pruebas-salida
 mkdir -p "$OUT"
 CODE=$(cat codigo.txt)
 
-alive() { adb shell pidof "$PKG" >/dev/null 2>&1; }
-shot() { adb exec-out screencap -p > "$OUT/$1.png" 2>/dev/null; }
-dump() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml > "$OUT/ui.xml" 2>/dev/null; }
+# Cada comando tiene un límite de tiempo para que la prueba nunca se quede colgada.
+A() { timeout 25 adb "$@"; }
+alive() { A shell pidof "$PKG" >/dev/null 2>&1; }
+shot() { A exec-out screencap -p > "$OUT/$1.png" 2>/dev/null; }
+dump() { : > "$OUT/ui.xml"; A shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; A shell cat /sdcard/ui.xml > "$OUT/ui.xml" 2>/dev/null; }
 find_el() { dump; python3 pruebas/buscar.py "$OUT/ui.xml" "$1"; }
 tap() {
   local xy
   xy=$(find_el "$1")
   if [ -z "$xy" ]; then echo "  no se encontró: $1"; return 1; fi
-  adb shell input tap $xy
+  A shell input tap $xy
 }
-launch() { adb shell am start -W -a android.intent.action.VIEW -d "opencodemovil://vincular/$CODE" "$PKG" >/dev/null; }
+launch() { A shell am start -W -a android.intent.action.VIEW -d "opencodemovil://vincular/$CODE" "$PKG" >/dev/null; }
 wait_for() {
   local t=${2:-60}
   for _ in $(seq 1 "$t"); do
@@ -30,7 +32,7 @@ wait_for() {
 ensure_main() {
   if [ -z "$(find_el btn-menu)" ]; then
     launch
-    wait_for btn-menu 40 || echo "  la pantalla principal no aparece"
+    wait_for btn-menu 15 || echo "  la pantalla principal no aparece"
   fi
 }
 check() {
@@ -40,65 +42,72 @@ check() {
     echo "RESULTADO $1: OK"
   else
     echo "RESULTADO $1: SE CERRO"
-    adb logcat -d -b crash > "$OUT/crash-$1.txt" 2>/dev/null
+    A logcat -d -b crash > "$OUT/crash-$1.txt" 2>/dev/null
   fi
 }
 
-adb logcat -c
-echo "== Instalando"
-adb install -r OpenCode-Movil.apk
-echo "== Abriendo con enlace de vinculación"
+finish() {
+  A logcat -d > "$OUT/logcat.txt" 2>/dev/null
+  A logcat -d -b crash > "$OUT/crash.txt" 2>/dev/null
+  
+  echo
+  echo "================ ERRORES DEL SISTEMA ================"
+  cat "$OUT/crash.txt"
+  grep -E "FATAL EXCEPTION|AndroidRuntime|ReactNativeJS|E ReactNative|Fatal signal|libc  |DEBUG   |Exception|Error:" "$OUT/logcat.txt" | grep -v "Choreographer" | tail -250
+  echo "====================================================="
+  exit 0
+}
+# Si se acaba el tiempo, igual se guarda el registro del sistema.
+trap finish TERM INT
+
+A logcat -c
+echo "$(date +%T) == Instalando"
+timeout 180 adb install -r OpenCode-Movil.apk
+echo "$(date +%T) == Abriendo con enlace de vinculación"
 launch
-if wait_for btn-menu 90; then echo "RESULTADO vincular: OK"; else echo "RESULTADO vincular: NO LLEGÓ A LA PANTALLA PRINCIPAL"; fi
+if wait_for btn-menu 40; then echo "RESULTADO vincular: OK"; else echo "RESULTADO vincular: NO LLEGÓ A LA PANTALLA PRINCIPAL"; fi
 shot 00-inicio
 
-echo "== Paso 1: tocar la caja de mensajes"
+echo "$(date +%T) == Paso 1: tocar la caja de mensajes"
 ensure_main
 tap input
 check 01-caja-de-texto
-adb shell input text "hola"
+A shell input text "hola"
 check 01b-escribir
-adb shell input keyevent 4
+A shell input keyevent 4
 sleep 2
 
-echo "== Paso 2: abrir el menú de modelo"
+echo "$(date +%T) == Paso 2: abrir el menú de modelo"
 ensure_main
 tap btn-model
 check 02-modelo
-adb shell input keyevent 4
+A shell input keyevent 4
 sleep 2
 
-echo "== Paso 3: abrir proyectos"
+echo "$(date +%T) == Paso 3: abrir proyectos"
 ensure_main
 tap btn-project
 check 03-proyectos
-adb shell input keyevent 4
+A shell input keyevent 4
 sleep 2
 
-echo "== Paso 4: abrir el menú lateral"
+echo "$(date +%T) == Paso 4: abrir el menú lateral"
 ensure_main
 tap btn-menu
 check 04-menu
-tap drawer-project && check 04b-menu-proyectos && adb shell input keyevent 4
+tap drawer-project && check 04b-menu-proyectos && A shell input keyevent 4
 sleep 2
-adb shell input keyevent 4
+A shell input keyevent 4
 sleep 2
 
-echo "== Paso 5: enviar un mensaje"
+echo "$(date +%T) == Paso 5: enviar un mensaje"
 ensure_main
 tap input
 sleep 1
-adb shell input text "Hola%sdesde%sel%semulador"
+A shell input text "Hola%sdesde%sel%semulador"
 sleep 1
 tap btn-send
 sleep 15
 check 05-mensaje
 
-adb logcat -d > "$OUT/logcat.txt" 2>/dev/null
-adb logcat -d -b crash > "$OUT/crash.txt" 2>/dev/null
-
-echo
-echo "================ ERRORES DEL SISTEMA ================"
-cat "$OUT/crash.txt"
-grep -E "FATAL EXCEPTION|AndroidRuntime|ReactNativeJS|E ReactNative|Fatal signal|libc  |DEBUG   |Exception|Error:" "$OUT/logcat.txt" | grep -v "Choreographer" | tail -250
-echo "====================================================="
+finish
