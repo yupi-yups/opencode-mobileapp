@@ -9,6 +9,7 @@
 //   OPENCODE_SERVER_USERNAME   usuario (por defecto "opencode")
 //   OPENCODE_PORT              puerto (por defecto 4096)
 //   OPENCODE_PUBLIC_URL        dirección completa a usar, si quieres fijarla a mano
+//                              (si no, se detecta sola: NetBird → Tailscale → red local)
 //   TELEGRAM_BOT_USERNAME      usuario de tu bot, para que la app tenga un botón "Abrir bot"
 //
 // También se puede importar desde el bot de Telegram:
@@ -27,6 +28,21 @@ function tailscaleIp() {
   }
 }
 
+function netbirdIp() {
+  // 1) La interfaz de NetBird se llama wt0 en Linux, Windows y macOS (utun en algunos Mac).
+  for (const [name, list] of Object.entries(os.networkInterfaces())) {
+    if (!/^wt\d+$/i.test(name) && !/netbird/i.test(name)) continue;
+    for (const a of list ?? []) if (a.family === "IPv4" && !a.internal) return a.address;
+  }
+  // 2) Si no, se lo preguntamos al propio NetBird ("NetBird IP: 100.x.x.x/16").
+  try {
+    const out = execSync("netbird status", { stdio: ["ignore", "pipe", "ignore"], timeout: 3000 }).toString();
+    const m = out.match(/NetBird IP:\s*([\d.]+)/i);
+    if (m) return m[1];
+  } catch {}
+  return null;
+}
+
 function lanIp() {
   for (const list of Object.values(os.networkInterfaces())) {
     for (const a of list ?? []) {
@@ -41,7 +57,7 @@ export function crearCodigo(opciones = {}) {
   const url =
     opciones.url ??
     process.env.OPENCODE_PUBLIC_URL ??
-    `http://${tailscaleIp() ?? lanIp() ?? "127.0.0.1"}:${port}`;
+    `http://${netbirdIp() ?? tailscaleIp() ?? lanIp() ?? "127.0.0.1"}:${port}`;
   const datos = {
     u: url,
     n: opciones.username ?? process.env.OPENCODE_SERVER_USERNAME ?? "opencode",

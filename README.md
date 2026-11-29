@@ -12,7 +12,7 @@ La app se **vincula con tu bot de Telegram**: le envías `/vincular` al bot, te 
    OPENCODE_SERVER_PASSWORD=una-clave-segura opencode serve --hostname 0.0.0.0 --port 4096
    ```
 
-2. **Tailscale** (gratis) instalado y con sesión iniciada en el computador **y** en el teléfono, con la misma cuenta. Así el teléfono llega al computador desde cualquier lugar, de forma privada. No abras el puerto 4096 a internet.
+2. **NetBird o Tailscale** (gratis) instalado y con sesión iniciada en el computador **y** en el teléfono, con la misma cuenta. Así el teléfono llega al computador desde cualquier lugar (también con datos móviles), de forma privada. No abras el puerto 4096 a internet.
 
 ## 2. Obtener el código de vinculación
 
@@ -23,7 +23,7 @@ La app se **vincula con tu bot de Telegram**: le envías `/vincular` al bot, te 
   OPENCODE_SERVER_PASSWORD=una-clave-segura node vincular/generar-codigo.mjs
   ```
 
-  Detecta solo la dirección de Tailscale. Copia el código que imprime y envíatelo al teléfono (por ejemplo, a tus "Mensajes guardados" de Telegram).
+  Detecta sola la dirección de NetBird o Tailscale. Copia el código que imprime y envíatelo al teléfono (por ejemplo, a tus "Mensajes guardados" de Telegram).
 
 El código incluye la contraseña del servidor: no lo compartas con nadie.
 
