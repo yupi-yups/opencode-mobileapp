@@ -125,10 +125,10 @@ export function ChatScreen() {
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
         <View style={[s.header, { paddingTop: insets.top + 6 }]}>
-          <Pressable hitSlop={10} onPress={() => setDrawer(true)} style={s.iconBtn}>
+          <Pressable testID="btn-menu" hitSlop={10} onPress={() => setDrawer(true)} style={s.iconBtn}>
             <Ionicons name="menu" size={24} color={C.text} />
           </Pressable>
-          <Pressable style={s.headerMid} onPress={() => setProjects(true)}>
+          <Pressable testID="btn-project" style={s.headerMid} onPress={() => setProjects(true)}>
             <Text style={s.headerTitle} numberOfLines={1}>
               {session ? displayTitle(session.title) : "Nueva conversación"}
             </Text>
@@ -140,7 +140,7 @@ export function ChatScreen() {
               <Ionicons name="chevron-down" size={12} color={C.faint} />
             </View>
           </Pressable>
-          <Pressable hitSlop={10} onPress={() => newChat()} style={s.iconBtn}>
+          <Pressable testID="btn-new" hitSlop={10} onPress={() => newChat()} style={s.iconBtn}>
             <Ionicons name="create-outline" size={23} color={C.text} />
           </Pressable>
         </View>
@@ -193,6 +193,7 @@ export function ChatScreen() {
         <View style={[s.composerWrap, { paddingBottom: Math.max(insets.bottom, 10) }]}>
           <View style={s.composer}>
             <TextInput
+              testID="input"
               value={text}
               onChangeText={setText}
               placeholder="Escribe a opencode…"
@@ -201,7 +202,7 @@ export function ChatScreen() {
               style={s.input}
             />
             <View style={s.composerBar}>
-              <Pressable style={s.chip} onPress={() => setModels(true)}>
+              <Pressable testID="btn-model" style={s.chip} onPress={() => setModels(true)}>
                 <Ionicons name="sparkles-outline" size={14} color={C.accent} />
                 <Text style={s.chipTxt} numberOfLines={1}>
                   {modelName(providers, model)}
@@ -210,11 +211,11 @@ export function ChatScreen() {
                 <Ionicons name="chevron-down" size={13} color={C.faint} />
               </Pressable>
               {busy ? (
-                <Pressable style={[s.send, { backgroundColor: C.text }]} onPress={abort}>
+                <Pressable testID="btn-stop" style={[s.send, { backgroundColor: C.text }]} onPress={abort}>
                   <View style={s.stopSquare} />
                 </Pressable>
               ) : (
-                <Pressable style={[s.send, { backgroundColor: text.trim() ? C.text : C.elevated }]} onPress={submit} disabled={!text.trim()}>
+                <Pressable testID="btn-send" style={[s.send, { backgroundColor: text.trim() ? C.text : C.elevated }]} onPress={submit} disabled={!text.trim()}>
                   <Ionicons name="arrow-up" size={20} color={text.trim() ? "#111" : C.faint} />
                 </Pressable>
               )}

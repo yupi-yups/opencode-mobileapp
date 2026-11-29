@@ -69,7 +69,7 @@ export function DrawerContent({ onClose, onOpenProjects, onOpenSettings }: { onC
 
   return (
     <View style={[s.wrap, { paddingTop: insets.top + 10, paddingBottom: insets.bottom + 8 }]}>
-      <Pressable style={s.project} onPress={onOpenProjects}>
+      <Pressable testID="drawer-project" style={s.project} onPress={onOpenProjects}>
         <View style={s.projectIcon}>
           <Ionicons name="folder" size={16} color={C.accent} />
         </View>
