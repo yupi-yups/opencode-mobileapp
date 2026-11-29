@@ -153,6 +153,8 @@ export async function pair(conn: Connection) {
 }
 
 export async function unpair() {
+  if (poller) clearInterval(poller);
+  poller = null;
   stream?.stop();
   stream = null;
   api = null;
@@ -173,11 +175,33 @@ export async function unpair() {
   });
 }
 
+// Plan B: si mientras opencode trabaja no llegan eventos en vivo (por ejemplo,
+// porque un proxy los retiene), revisamos la conversación cada pocos segundos.
+let lastEventAt = 0;
+let poller: ReturnType<typeof setInterval> | null = null;
+function startPoller() {
+  if (poller) clearInterval(poller);
+  poller = setInterval(async () => {
+    const sid = state.sessionId;
+    if (!api || !sid || state.status[sid] !== "busy") return;
+    if (Date.now() - lastEventAt < 8000) return;
+    await loadMessages(sid, true);
+    if (api instanceof ApiV2) {
+      const busyIds = await api.busySessions().catch(() => null);
+      if (busyIds && !busyIds.includes(sid)) set((st) => ({ status: { ...st.status, [sid]: "idle" } }));
+    }
+  }, 5000);
+}
+
 function connect(conn: Connection) {
   api = makeApi(conn);
   set({ conn });
+  startPoller();
   stream?.stop();
-  stream = new EventStream(api, handleEvent, (online) => {
+  stream = new EventStream(api, (e) => {
+    if (e.type !== "server.connected") lastEventAt = Date.now();
+    handleEvent(e);
+  }, (online) => {
     const was = state.online;
     set({ online });
     if (online && !was) resync();
