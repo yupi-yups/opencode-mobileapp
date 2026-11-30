@@ -5,6 +5,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from
 import { C, mono, R } from "../theme";
 import type { Message, Part } from "../types";
 import { Markdown } from "./Markdown";
+import { Sheet } from "./Sheet";
 
 const TOOL_META: Record<string, { icon: keyof typeof Ionicons.glyphMap; label: string }> = {
   bash: { icon: "terminal-outline", label: "Terminal" },
@@ -49,11 +50,19 @@ function toolSummary(part: Part) {
 
 const ToolRow = memo(function ToolRow({ part }: { part: Part }) {
   const [open, setOpen] = useState(false);
+  const [full, setFull] = useState(false);
   const name = part.tool ?? "tool";
   const meta = TOOL_META[name] ?? { icon: "construct-outline" as const, label: name };
   const status = part.state?.status ?? "pending";
   const summary = toolSummary(part);
   const output = part.state?.error ?? part.state?.output ?? "";
+  const inp = (part.state?.input ?? {}) as Record<string, any>;
+  const inputText =
+    typeof inp.command === "string"
+      ? "$ " + inp.command
+      : Object.keys(inp).length
+        ? JSON.stringify(inp, null, 2)
+        : "";
   const todos = name === "todowrite" ? ((part.state?.input as any)?.todos as { content: string; status: string }[] | undefined) : undefined;
   return (
     <View style={s.tool}>
@@ -87,25 +96,96 @@ const ToolRow = memo(function ToolRow({ part }: { part: Part }) {
       )}
       {open && (
         <View style={s.toolBody}>
-          {part.state?.input && Object.keys(part.state.input).length > 0 && (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-              <Text style={s.toolCode} selectable>
-                {JSON.stringify(part.state.input, null, 2).slice(0, 3000)}
-              </Text>
+          {!!inputText && (
+            <ScrollView horizontal nestedScrollEnabled showsHorizontalScrollIndicator>
+              <Text style={[s.toolCode, { color: C.muted }]}>{inputText.length > 2000 ? inputText.slice(0, 2000) + " …" : inputText}</Text>
             </ScrollView>
           )}
           {!!output && (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 8 }}>
-              <Text style={[s.toolCode, status === "error" && { color: C.danger }]} selectable>
-                {output.length > 4000 ? output.slice(0, 4000) + "\n…" : output}
-              </Text>
+            <ScrollView style={s.outBox} nestedScrollEnabled showsVerticalScrollIndicator>
+              <ScrollView horizontal nestedScrollEnabled showsHorizontalScrollIndicator>
+                <Text style={[s.toolCode, status === "error" && { color: C.danger }]}>
+                  {output.length > 20000 ? output.slice(0, 20000) + "\n…" : output}
+                </Text>
+              </ScrollView>
             </ScrollView>
+          )}
+          {!!(output || inputText) && (
+            <Pressable style={s.fullBtn} onPress={() => setFull(true)} hitSlop={6}>
+              <Ionicons name="expand-outline" size={14} color={C.textSoft} />
+              <Text style={s.fullBtnTxt}>Ver completo</Text>
+            </Pressable>
           )}
         </View>
       )}
+      <ToolViewer
+        visible={full}
+        onClose={() => setFull(false)}
+        title={meta.label}
+        input={inputText}
+        output={output}
+        error={status === "error"}
+      />
     </View>
   );
 });
+
+// Pantalla completa para ver la salida de una herramienta (terminal, archivos…).
+function ToolViewer({
+  visible,
+  onClose,
+  title,
+  input,
+  output,
+  error,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  title: string;
+  input: string;
+  output: string;
+  error: boolean;
+}) {
+  const [wrap, setWrap] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const all = [input, output].filter(Boolean).join("\n\n");
+  const body = (
+    <Text style={[s.viewerCode, error && { color: C.danger }]} selectable>
+      {input ? <Text style={{ color: C.muted }}>{input + "\n\n"}</Text> : null}
+      {output.length > 200000 ? output.slice(0, 200000) + "\n… (salida recortada)" : output}
+    </Text>
+  );
+  return (
+    <Sheet visible={visible} onClose={onClose} title={title} tall>
+      <View style={s.viewerBar}>
+        <Pressable style={[s.viewerBtn, wrap && s.viewerBtnOn]} onPress={() => setWrap((w) => !w)}>
+          <Ionicons name="return-down-back-outline" size={15} color={wrap ? C.text : C.muted} />
+          <Text style={[s.viewerBtnTxt, wrap && { color: C.text }]}>Ajustar líneas</Text>
+        </Pressable>
+        <Pressable
+          style={s.viewerBtn}
+          onPress={async () => {
+            await Clipboard.setStringAsync(all);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1500);
+          }}
+        >
+          <Ionicons name={copied ? "checkmark" : "copy-outline"} size={15} color={C.muted} />
+          <Text style={s.viewerBtnTxt}>{copied ? "Copiado" : "Copiar"}</Text>
+        </Pressable>
+      </View>
+      <ScrollView style={s.viewerBox} contentContainerStyle={{ padding: 12 }} nestedScrollEnabled>
+        {wrap ? (
+          body
+        ) : (
+          <ScrollView horizontal nestedScrollEnabled showsHorizontalScrollIndicator>
+            {body}
+          </ScrollView>
+        )}
+      </ScrollView>
+    </Sheet>
+  );
+}
 
 function Reasoning({ text, live }: { text: string; live: boolean }) {
   const [open, setOpen] = useState(false);
@@ -194,13 +274,13 @@ export const MessageItem = memo(function MessageItem({
     .join("\n\n")
     .trim();
   return (
-    <Pressable
-      onLongPress={onLongPress && fullText ? () => onLongPress(msg) : undefined}
-      delayLongPress={350}
-      style={[s.assistant, highlight && { backgroundColor: C.surface, borderRadius: R.md }]}
-    >
+    <View style={[s.assistant, highlight && { backgroundColor: C.surface, borderRadius: R.md }]}>
       {visible.map((p) => {
-        if (p.type === "text") return p.text?.trim() ? <Markdown key={p.id} text={p.text} /> : null;
+        // Solo el texto responde a "mantener presionado"; así las cajas de terminal se pueden deslizar.
+        if (p.type === "text")
+          return p.text?.trim() ? (
+            <Markdown key={p.id} text={p.text} onLongPress={onLongPress ? () => onLongPress(msg) : undefined} />
+          ) : null;
         if (p.type === "reasoning") return p.text?.trim() ? <Reasoning key={p.id} text={p.text} live={live && !msg.info.time.completed} /> : null;
         if (p.type === "tool") return <ToolRow key={p.id} part={p} />;
         if (p.type === "patch" && p.files?.length)
@@ -223,7 +303,7 @@ export const MessageItem = memo(function MessageItem({
       )}
       {err?.name === "MessageAbortedError" && <Text style={s.aborted}>Detenido</Text>}
       {!!fullText && !!msg.info.time.completed && <CopyButton text={fullText} />}
-    </Pressable>
+    </View>
   );
 });
 
@@ -265,6 +345,15 @@ const s = StyleSheet.create({
   toolLabel: { color: C.textSoft, fontSize: 13, fontWeight: "600" },
   toolSummary: { color: C.muted, fontSize: 13, flex: 1, fontFamily: mono },
   toolBody: { borderTopWidth: 1, borderTopColor: C.border, padding: 10 },
+  outBox: { maxHeight: 260, marginTop: 8, backgroundColor: C.codeBg, borderRadius: R.sm, padding: 8 },
+  fullBtn: { flexDirection: "row", alignItems: "center", gap: 5, alignSelf: "flex-end", marginTop: 8, paddingHorizontal: 10, paddingVertical: 5, borderRadius: R.pill, backgroundColor: C.elevated },
+  fullBtnTxt: { color: C.textSoft, fontSize: 12, fontWeight: "600" },
+  viewerBar: { flexDirection: "row", gap: 8, marginBottom: 10 },
+  viewerBtn: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, paddingVertical: 7, borderRadius: R.pill, borderWidth: 1, borderColor: C.border },
+  viewerBtnOn: { borderColor: C.accent, backgroundColor: C.accentSoft },
+  viewerBtnTxt: { color: C.muted, fontSize: 13, fontWeight: "500" },
+  viewerBox: { flex: 1, backgroundColor: C.codeBg, borderRadius: R.md, borderWidth: 1, borderColor: C.border },
+  viewerCode: { fontFamily: mono, fontSize: 12, lineHeight: 18, color: C.textSoft },
   toolCode: { fontFamily: mono, fontSize: 12, lineHeight: 18, color: C.textSoft },
   todos: { paddingHorizontal: 12, paddingBottom: 10, gap: 6 },
   todoRow: { flexDirection: "row", gap: 8, alignItems: "flex-start" },

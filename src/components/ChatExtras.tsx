@@ -1,5 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
+import * as Haptics from "expo-haptics";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Animated, Dimensions, Easing, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -22,6 +23,36 @@ export function quote(text: string) {
   );
 }
 
+// Quita las marcas de Markdown para mostrar el texto limpio al seleccionar.
+export function plainText(md: string) {
+  return md
+    .replace(/^[ \t]*(```|~~~).*$/gm, "")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/^[ \t]*[-*+][ \t]+/gm, "• ")
+    .replace(/^[ \t]*>[ \t]?/gm, "")
+    .replace(/\*\*([^*]+)\*\*|__([^_]+)__/g, "$1$2")
+    .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1$2")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, "$1 ($2)")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+type Action = { key: string; icon: keyof typeof Ionicons.glyphMap; label: string; danger?: boolean; run: () => void };
+
+function ActionRow({ actions }: { actions: Action[] }) {
+  return (
+    <View style={s.tiles}>
+      {actions.map((a) => (
+        <Pressable key={a.key} onPress={a.run} style={({ pressed }) => [s.tile, pressed && { backgroundColor: C.borderStrong }]}>
+          <Ionicons name={a.icon} size={22} color={a.danger ? C.danger : C.text} />
+          <Text style={[s.tileTxt, a.danger && { color: C.danger }]}>{a.label}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
 export function MessageActions({
   msg,
   onClose,
@@ -35,106 +66,69 @@ export function MessageActions({
 }) {
   const text = messageText(msg ?? undefined);
   const [selecting, setSelecting] = useState<string | null>(null);
-  const Item = ({ icon, title, desc, onPress, danger }: { icon: keyof typeof Ionicons.glyphMap; title: string; desc: string; onPress: () => void; danger?: boolean }) => (
-    <Pressable style={({ pressed }) => [s.action, pressed && { backgroundColor: C.elevated }]} onPress={onPress}>
-      <View style={[s.actionIcon, danger && { backgroundColor: C.dangerSoft }]}>
-        <Ionicons name={icon} size={19} color={danger ? C.danger : C.text} />
-      </View>
-      <View style={{ flex: 1 }}>
-        <Text style={[s.actionTitle, danger && { color: C.danger }]}>{title}</Text>
-        <Text style={s.actionDesc}>{desc}</Text>
-      </View>
-    </Pressable>
-  );
+  const isAssistant = msg?.info.role === "assistant";
+
+  useEffect(() => {
+    if (msg) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+  }, [msg]);
+
   const copy = async (t: string) => {
     await Clipboard.setStringAsync(t);
-    showToast("Texto copiado");
+    showToast("Copiado");
   };
 
-  if (msg?.info.role === "assistant" || selecting !== null) {
-    return (
-      <>
-        <Sheet visible={!!msg && selecting === null} onClose={onClose}>
-          <Text style={s.preview} numberOfLines={3}>
-            {text}
-          </Text>
-          <Item
-            icon="copy-outline"
-            title="Copiar"
-            desc="Copia toda la respuesta."
-            onPress={() => {
-              onClose();
-              copy(text);
-            }}
-          />
-          <Item
-            icon="chatbox-ellipses-outline"
-            title="Citar"
-            desc="Agrega la respuesta como cita en tu próximo mensaje."
-            onPress={() => {
-              onClose();
-              appendComposer(quote(text));
-            }}
-          />
-          <Item
-            icon="text-outline"
-            title="Seleccionar texto"
-            desc="Elige solo una parte para copiarla o citarla."
-            onPress={() => setSelecting(text)}
-          />
-        </Sheet>
-        <SelectTextSheet
-          text={selecting}
-          onClose={() => {
-            setSelecting(null);
+  const actions: Action[] = isAssistant
+    ? [
+        { key: "copy", icon: "copy-outline", label: "Copiar", run: () => (onClose(), copy(text)) },
+        { key: "quote", icon: "chatbox-ellipses-outline", label: "Citar", run: () => (onClose(), appendComposer(quote(plainText(text)))) },
+        { key: "select", icon: "text-outline", label: "Seleccionar", run: () => setSelecting(plainText(text)) },
+      ]
+    : [
+        { key: "copy", icon: "copy-outline", label: "Copiar", run: () => (onClose(), copy(text)) },
+        {
+          key: "fork",
+          icon: "git-branch-outline",
+          label: "Fork",
+          run: async () => {
+            const m = msg;
             onClose();
-          }}
-          onCopy={copy}
-          onQuote={(t) => appendComposer(quote(t))}
-        />
-      </>
-    );
-  }
+            if (m && (await forkFrom(m.info.id))) setComposer(text);
+          },
+        },
+        {
+          key: "revert",
+          icon: "arrow-undo-outline",
+          label: "Revertir",
+          danger: true,
+          run: async () => {
+            const m = msg;
+            onClose();
+            if (m && (await revertTo(m.info.id))) setComposer(text);
+          },
+        },
+      ];
 
   return (
-    <Sheet visible={!!msg} onClose={onClose}>
-      {!!text && (
-        <Text style={s.preview} numberOfLines={3}>
-          {text}
+    <>
+      <Sheet visible={!!msg && selecting === null} onClose={onClose}>
+        <Text style={s.preview} numberOfLines={4}>
+          {isAssistant ? plainText(text) : text}
         </Text>
-      )}
-      <Item
-        icon="arrow-undo-outline"
-        title="Revertir"
-        desc="Deshace este mensaje y todo lo que vino después, también los cambios en archivos. Puedes editarlo y enviarlo de nuevo."
-        danger
-        onPress={async () => {
-          const m = msg;
+        <ActionRow actions={actions} />
+        {!isAssistant && (
+          <Text style={s.hint}>Revertir deshace este mensaje, lo que vino después y sus cambios en archivos. Fork abre una conversación nueva desde aquí.</Text>
+        )}
+      </Sheet>
+      <SelectTextSheet
+        text={selecting}
+        onClose={() => {
+          setSelecting(null);
           onClose();
-          if (m && (await revertTo(m.info.id))) setComposer(text);
         }}
+        onCopy={copy}
+        onQuote={(t) => appendComposer(quote(t))}
       />
-      <Item
-        icon="copy-outline"
-        title="Copiar"
-        desc="Copia el texto del mensaje."
-        onPress={async () => {
-          onClose();
-          await Clipboard.setStringAsync(text);
-          showToast("Mensaje copiado");
-        }}
-      />
-      <Item
-        icon="git-branch-outline"
-        title="Fork"
-        desc="Crea una conversación nueva con todo lo anterior a este mensaje, para probar otro camino."
-        onPress={async () => {
-          const m = msg;
-          onClose();
-          if (m && (await forkFrom(m.info.id))) setComposer(text);
-        }}
-      />
-    </Sheet>
+    </>
   );
 }
 
@@ -353,6 +347,10 @@ export function RightEdgeSwipe({ onOpen, top, bottom }: { onOpen: () => void; to
 }
 
 const s = StyleSheet.create({
+  tiles: { flexDirection: "row", gap: 8, marginBottom: 6 },
+  tile: { flex: 1, alignItems: "center", gap: 6, paddingVertical: 14, borderRadius: R.lg, backgroundColor: C.elevated },
+  tileTxt: { color: C.text, fontSize: 13, fontWeight: "600" },
+  hint: { color: C.faint, fontSize: 12, lineHeight: 17, marginTop: 8, paddingHorizontal: 4 },
   preview: { color: C.muted, fontSize: 14, lineHeight: 20, backgroundColor: C.elevated, borderRadius: R.md, padding: 12, marginBottom: 10 },
   action: { flexDirection: "row", alignItems: "center", gap: 14, padding: 12, borderRadius: R.md },
   actionIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: C.elevated, alignItems: "center", justifyContent: "center" },

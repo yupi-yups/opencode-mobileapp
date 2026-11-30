@@ -1,7 +1,14 @@
 import * as Clipboard from "expo-clipboard";
 import { Ionicons } from "@expo/vector-icons";
 import React, { memo, useState } from "react";
-import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  Linking,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { C, mono, R } from "../theme";
 
 // Renderizador de Markdown liviano: títulos, listas, citas, bloques de código,
@@ -31,7 +38,8 @@ function parse(src: string): Block[] {
       flush();
       const code: string[] = [];
       i++;
-      while (i < lines.length && !lines[i].trim().startsWith(fence[1])) code.push(lines[i++]);
+      while (i < lines.length && !lines[i].trim().startsWith(fence[1]))
+        code.push(lines[i++]);
       out.push({ k: "code", lang: fence[2] || "", text: code.join("\n") });
       continue;
     }
@@ -57,7 +65,8 @@ function parse(src: string): Block[] {
         const b = lines[i].match(/^\s*(\d+)[.)]\s+(.*)$/);
         if (kind === "ul" && a) items.push({ text: a[1] });
         else if (kind === "ol" && b) items.push({ text: b[2], n: b[1] });
-        else if (lines[i].trim() && /^\s{2,}/.test(lines[i]) && items.length) items[items.length - 1].text += "\n" + lines[i].trim();
+        else if (lines[i].trim() && /^\s{2,}/.test(lines[i]) && items.length)
+          items[items.length - 1].text += "\n" + lines[i].trim();
         else break;
         i++;
       }
@@ -68,7 +77,8 @@ function parse(src: string): Block[] {
     if (/^\s*>/.test(line)) {
       flush();
       const q: string[] = [];
-      while (i < lines.length && /^\s*>/.test(lines[i])) q.push(lines[i++].replace(/^\s*>\s?/, ""));
+      while (i < lines.length && /^\s*>/.test(lines[i]))
+        q.push(lines[i++].replace(/^\s*>\s?/, ""));
       i--;
       out.push({ k: "quote", text: q.join("\n") });
       continue;
@@ -85,20 +95,40 @@ function parse(src: string): Block[] {
 
 function Inline({ text, style }: { text: string; style?: any }) {
   const nodes: React.ReactNode[] = [];
-  const re = /(`[^`]+`)|(\*\*[^*]+\*\*|__[^_]+__)|(\*[^*\s][^*]*\*|_[^_\s][^_]*_)|(\[[^\]]+\]\([^)\s]+\))/g;
+  const re =
+    /(`[^`]+`)|(\*\*[^*]+\*\*|__[^_]+__)|(\*[^*\s][^*]*\*|_[^_\s][^_]*_)|(\[[^\]]+\]\([^)\s]+\))/g;
   let last = 0;
   let m: RegExpExecArray | null;
   let k = 0;
   while ((m = re.exec(text))) {
     if (m.index > last) nodes.push(text.slice(last, m.index));
     const t = m[0];
-    if (m[1]) nodes.push(<Text key={k++} style={s.inlineCode}>{t.slice(1, -1)}</Text>);
-    else if (m[2]) nodes.push(<Text key={k++} style={s.bold}><Inline text={t.slice(2, -2)} /></Text>);
-    else if (m[3]) nodes.push(<Text key={k++} style={s.italic}>{t.slice(1, -1)}</Text>);
+    if (m[1])
+      nodes.push(
+        <Text key={k++} style={s.inlineCode}>
+          {t.slice(1, -1)}
+        </Text>,
+      );
+    else if (m[2])
+      nodes.push(
+        <Text key={k++} style={s.bold}>
+          <Inline text={t.slice(2, -2)} />
+        </Text>,
+      );
+    else if (m[3])
+      nodes.push(
+        <Text key={k++} style={s.italic}>
+          {t.slice(1, -1)}
+        </Text>,
+      );
     else if (m[4]) {
       const lm = t.match(/^\[([^\]]+)\]\(([^)]+)\)$/)!;
       nodes.push(
-        <Text key={k++} style={s.link} onPress={() => Linking.openURL(lm[2]).catch(() => {})}>
+        <Text
+          key={k++}
+          style={s.link}
+          onPress={() => Linking.openURL(lm[2]).catch(() => {})}
+        >
           {lm[1]}
         </Text>,
       );
@@ -124,11 +154,19 @@ function CodeBlock({ lang, text }: { lang: string; text: string }) {
           }}
           style={s.copyBtn}
         >
-          <Ionicons name={copied ? "checkmark" : "copy-outline"} size={14} color={C.muted} />
+          <Ionicons
+            name={copied ? "checkmark" : "copy-outline"}
+            size={14}
+            color={C.muted}
+          />
           <Text style={s.copyTxt}>{copied ? "Copiado" : "Copiar"}</Text>
         </Pressable>
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ padding: 12 }}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={{ padding: 12 }}
+      >
         <Text style={s.code} selectable>
           {text}
         </Text>
@@ -137,42 +175,73 @@ function CodeBlock({ lang, text }: { lang: string; text: string }) {
   );
 }
 
-export const Markdown = memo(function Markdown({ text }: { text: string }) {
+export const Markdown = memo(function Markdown({
+  text,
+  onLongPress,
+}: {
+  text: string;
+  onLongPress?: () => void;
+}) {
   const blocks = parse(text);
   return (
     <View>
       {blocks.map((b, i) => {
-        switch (b.k) {
-          case "p":
-            return <Inline key={i} text={b.text} style={s.p} />;
-          case "h":
-            return <Inline key={i} text={b.text} style={[s.p, s.h, b.level <= 1 ? s.h1 : b.level === 2 ? s.h2 : s.h3]} />;
-          case "code":
-            return <CodeBlock key={i} lang={b.lang} text={b.text} />;
-          case "quote":
-            return (
-              <View key={i} style={s.quote}>
-                <Inline text={b.text} style={[s.p, { color: C.textSoft, marginBottom: 0 }]} />
-              </View>
-            );
-          case "hr":
-            return <View key={i} style={s.hr} />;
-          default:
-            return (
-              <View key={i} style={{ marginBottom: 10 }}>
-                {b.items.map((it, j) => (
-                  <View key={j} style={s.li}>
-                    <Text style={s.bullet}>{b.k === "ol" ? `${it.n ?? j + 1}.` : "•"}</Text>
-                    <Inline text={it.text} style={[s.p, { flex: 1, marginBottom: 2 }]} />
-                  </View>
-                ))}
-              </View>
-            );
-        }
+        const el = renderBlock(b, i);
+        // Los bloques de código no responden a "mantener presionado" para que se puedan deslizar.
+        if (!onLongPress || b.k === "code") return el;
+        return (
+          <Pressable key={i} onLongPress={onLongPress} delayLongPress={350}>
+            {el}
+          </Pressable>
+        );
       })}
     </View>
   );
 });
+
+function renderBlock(b: Block, i: number) {
+  switch (b.k) {
+    case "p":
+      return <Inline key={i} text={b.text} style={s.p} />;
+    case "h":
+      return (
+        <Inline
+          key={i}
+          text={b.text}
+          style={[s.p, s.h, b.level <= 1 ? s.h1 : b.level === 2 ? s.h2 : s.h3]}
+        />
+      );
+    case "code":
+      return <CodeBlock key={i} lang={b.lang} text={b.text} />;
+    case "quote":
+      return (
+        <View key={i} style={s.quote}>
+          <Inline
+            text={b.text}
+            style={[s.p, { color: C.textSoft, marginBottom: 0 }]}
+          />
+        </View>
+      );
+    case "hr":
+      return <View key={i} style={s.hr} />;
+    default:
+      return (
+        <View key={i} style={{ marginBottom: 10 }}>
+          {b.items.map((it, j) => (
+            <View key={j} style={s.li}>
+              <Text style={s.bullet}>
+                {b.k === "ol" ? `${it.n ?? j + 1}.` : "•"}
+              </Text>
+              <Inline
+                text={it.text}
+                style={[s.p, { flex: 1, marginBottom: 2 }]}
+              />
+            </View>
+          ))}
+        </View>
+      );
+  }
+}
 
 const s = StyleSheet.create({
   p: { color: C.text, fontSize: 16, lineHeight: 24, marginBottom: 10 },
@@ -183,8 +252,20 @@ const s = StyleSheet.create({
   bold: { fontWeight: "700", color: C.text },
   italic: { fontStyle: "italic" },
   link: { color: C.accent, textDecorationLine: "underline" },
-  inlineCode: { fontFamily: mono, fontSize: 14, backgroundColor: C.elevated, color: "#F0B79A" },
-  codeWrap: { backgroundColor: C.codeBg, borderRadius: R.md, borderWidth: 1, borderColor: C.border, marginBottom: 12, overflow: "hidden" },
+  inlineCode: {
+    fontFamily: mono,
+    fontSize: 14,
+    backgroundColor: C.elevated,
+    color: "#F0B79A",
+  },
+  codeWrap: {
+    backgroundColor: C.codeBg,
+    borderRadius: R.md,
+    borderWidth: 1,
+    borderColor: C.border,
+    marginBottom: 12,
+    overflow: "hidden",
+  },
   codeHead: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -201,6 +282,11 @@ const s = StyleSheet.create({
   code: { fontFamily: mono, fontSize: 13, lineHeight: 20, color: C.textSoft },
   li: { flexDirection: "row", gap: 8, paddingLeft: 4 },
   bullet: { color: C.muted, fontSize: 16, lineHeight: 24, minWidth: 16 },
-  quote: { borderLeftWidth: 3, borderLeftColor: C.borderStrong, paddingLeft: 12, marginBottom: 10 },
+  quote: {
+    borderLeftWidth: 3,
+    borderLeftColor: C.borderStrong,
+    paddingLeft: 12,
+    marginBottom: 10,
+  },
   hr: { height: 1, backgroundColor: C.border, marginVertical: 12 },
 });
