@@ -22,6 +22,7 @@ export type Session = {
   model?: { id: string; providerID: string; variant?: string };
   time: { created: number; updated: number; archived?: number };
   summary?: { additions: number; deletions: number; files: number };
+  revert?: { messageID: string } | null;
 };
 
 export type MessageInfo = {

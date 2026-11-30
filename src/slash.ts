@@ -1,10 +1,11 @@
 // Comandos con "/": los propios de la app y los de opencode.
-import { compactSession, getState, newChat, runCommand } from "./store";
+import { changeDirectory, compactSession, getState, newChat, resolvePath, runCommand } from "./store";
 import type { Command } from "./types";
 
 // Comandos propios de la app (se ejecutan aquí, no en opencode).
-export type AppAction = "compact" | "context" | "thinking" | "model" | "new";
-export const APP_COMMANDS: (Command & { action: AppAction; aliases: string[]; icon: "contract-outline" | "pie-chart-outline" | "bulb-outline" | "sparkles-outline" | "create-outline" })[] = [
+export type AppAction = "compact" | "context" | "thinking" | "model" | "new" | "cd";
+export const APP_COMMANDS: (Command & { action: AppAction; aliases: string[]; icon: "contract-outline" | "pie-chart-outline" | "bulb-outline" | "sparkles-outline" | "create-outline" | "folder-open-outline" })[] = [
+  { name: "cd", aliases: ["carpeta", "dir"], description: "Cambiar la carpeta de trabajo sin cambiar de conversación", action: "cd", icon: "folder-open-outline", builtin: true },
   { name: "compactar", aliases: ["compact", "summarize"], description: "Resume la conversación para liberar contexto", action: "compact", icon: "contract-outline", builtin: true },
   { name: "contexto", aliases: ["context"], description: "Ver cuánto contexto se está usando", action: "context", icon: "pie-chart-outline", builtin: true },
   { name: "pensar", aliases: ["thinking", "think", "variant"], description: "Cambiar el nivel de razonamiento", action: "thinking", icon: "bulb-outline", builtin: true },
@@ -12,10 +13,12 @@ export const APP_COMMANDS: (Command & { action: AppAction; aliases: string[]; ic
   { name: "nueva", aliases: ["new", "clear"], description: "Empezar una conversación nueva", action: "new", icon: "create-outline", builtin: true },
 ];
 
-export type CommandHandlers = { openModels: () => void; openContext: () => void };
+export type CommandHandlers = { openModels: () => void; openContext: () => void; openCd: () => void };
 
-export function runAppAction(action: AppAction, h: CommandHandlers) {
+export function runAppAction(action: AppAction, h: CommandHandlers, args = "") {
   switch (action) {
+    case "cd":
+      return args.trim() ? changeDirectory(resolvePath(args)) : h.openCd();
     case "compact":
       return compactSession();
     case "context":
@@ -36,7 +39,7 @@ export function handleSlash(text: string, h: CommandHandlers): boolean {
   const args = m[2] ?? "";
   const app = APP_COMMANDS.find((c) => c.name === name || c.aliases.includes(name));
   if (app) {
-    runAppAction(app.action, h);
+    runAppAction(app.action, h, args);
     return true;
   }
   const server = getState().commands.find((c) => c.name.toLowerCase() === name);

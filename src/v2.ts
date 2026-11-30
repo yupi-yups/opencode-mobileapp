@@ -26,6 +26,7 @@ function toSession(s: any, created?: number): Session {
       updated: s.time?.updated ?? created ?? now,
       archived: s.time?.archived,
     },
+    revert: s.revert?.messageID ? { messageID: s.revert.messageID } : null,
   };
 }
 
@@ -88,6 +89,12 @@ function toMessage(m: any, sessionID: string): Message | null {
         error: err ? { name: err.type ?? "Error", data: { message: err.message } } : undefined,
       },
       parts,
+    };
+  }
+  if (m.type === "location-switched" && m.location?.directory) {
+    return {
+      info: { ...base, role: "assistant" },
+      parts: [{ id: m.id + ":location", messageID: m.id, sessionID, type: "location", text: m.location.directory }],
     };
   }
   if (m.type === "compaction" && m.status !== "failed") {
@@ -233,6 +240,19 @@ export class ApiV2 extends BaseApi implements OpencodeApi {
   compact(session: Session) {
     return this.req("POST", `/api/session/${session.id}/compact`, { body: {} });
   }
+  revert(session: Session, messageID: string) {
+    return this.req("POST", `/api/session/${session.id}/revert/stage`, { body: { messageID } });
+  }
+  unrevert(session: Session) {
+    return this.req("DELETE", `/api/session/${session.id}/revert`);
+  }
+  async fork(session: Session, messageID: string) {
+    const r = await this.req<any>("POST", `/api/session/${session.id}/fork`, { body: { before: messageID } });
+    return toSession(r?.data ?? r);
+  }
+  move(session: Session, directory: string) {
+    return this.req("POST", `/api/session/${session.id}/move`, { body: { directory } });
+  }
   abort(_directory: string, id: string) {
     return this.req("POST", `/api/session/${id}/interrupt`);
   }
@@ -341,8 +361,18 @@ export class ApiV2 extends BaseApi implements OpencodeApi {
       case "session.archived":
         return [ev("session.deleted", { info: { id: sid } })];
       case "session.unarchived":
-      case "session.moved":
+      case "session.forked":
         return [ev("app.refresh-sessions", {})];
+      case "session.moved":
+        return d.location?.directory
+          ? [ev("session.updated", { info: { id: sid, directory: d.location.directory } }), ev("app.reload-messages", { sessionID: sid })]
+          : [ev("app.refresh-sessions", {})];
+      case "session.revert.staged":
+        return [ev("session.updated", { info: { id: sid, revert: d.revert?.messageID ? { messageID: d.revert.messageID } : null } })];
+      case "session.revert.cleared":
+        return [ev("session.updated", { info: { id: sid, revert: null } })];
+      case "session.revert.committed":
+        return [ev("session.updated", { info: { id: sid, revert: null } }), ev("app.reload-messages", { sessionID: sid })];
       case "session.execution.started":
         return [ev("session.status", { sessionID: sid, status: { type: "busy" } })];
       case "session.execution.succeeded":

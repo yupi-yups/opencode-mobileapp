@@ -1,0 +1,249 @@
+import { Ionicons } from "@expo/vector-icons";
+import * as Clipboard from "expo-clipboard";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Animated, Dimensions, Easing, PanResponder, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { changeDirectory, forkFrom, messageText, revertTo, showToast, undoRevert, useStore } from "../store";
+import { C, R } from "../theme";
+import type { Message } from "../types";
+import { FolderBrowser } from "./ProjectSheet";
+import { Sheet } from "./Sheet";
+
+// ---------- Menú al mantener presionado un mensaje tuyo ----------
+
+export function MessageActions({
+  msg,
+  onClose,
+  setComposer,
+}: {
+  msg: Message | null;
+  onClose: () => void;
+  setComposer: (t: string) => void;
+}) {
+  const text = messageText(msg ?? undefined);
+  const Item = ({ icon, title, desc, onPress, danger }: { icon: keyof typeof Ionicons.glyphMap; title: string; desc: string; onPress: () => void; danger?: boolean }) => (
+    <Pressable style={({ pressed }) => [s.action, pressed && { backgroundColor: C.elevated }]} onPress={onPress}>
+      <View style={[s.actionIcon, danger && { backgroundColor: C.dangerSoft }]}>
+        <Ionicons name={icon} size={19} color={danger ? C.danger : C.text} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={[s.actionTitle, danger && { color: C.danger }]}>{title}</Text>
+        <Text style={s.actionDesc}>{desc}</Text>
+      </View>
+    </Pressable>
+  );
+  return (
+    <Sheet visible={!!msg} onClose={onClose}>
+      {!!text && (
+        <Text style={s.preview} numberOfLines={3}>
+          {text}
+        </Text>
+      )}
+      <Item
+        icon="arrow-undo-outline"
+        title="Revertir"
+        desc="Deshace este mensaje y todo lo que vino después, también los cambios en archivos. Puedes editarlo y enviarlo de nuevo."
+        danger
+        onPress={async () => {
+          const m = msg;
+          onClose();
+          if (m && (await revertTo(m.info.id))) setComposer(text);
+        }}
+      />
+      <Item
+        icon="copy-outline"
+        title="Copiar"
+        desc="Copia el texto del mensaje."
+        onPress={async () => {
+          onClose();
+          await Clipboard.setStringAsync(text);
+          showToast("Mensaje copiado");
+        }}
+      />
+      <Item
+        icon="git-branch-outline"
+        title="Fork"
+        desc="Crea una conversación nueva con todo lo anterior a este mensaje, para probar otro camino."
+        onPress={async () => {
+          const m = msg;
+          onClose();
+          if (m && (await forkFrom(m.info.id))) setComposer(text);
+        }}
+      />
+    </Sheet>
+  );
+}
+
+// ---------- Aviso mientras hay mensajes revertidos ----------
+
+export function RevertBanner({ hidden }: { hidden: number }) {
+  return (
+    <View style={s.banner}>
+      <Ionicons name="arrow-undo-outline" size={16} color={C.accent} />
+      <Text style={s.bannerTxt}>
+        {hidden === 1 ? "1 mensaje deshecho." : `${hidden} mensajes deshechos.`} Edita y envía para seguir desde aquí.
+      </Text>
+      <Pressable onPress={undoRevert} hitSlop={8} style={s.bannerBtn}>
+        <Text style={s.bannerBtnTxt}>Restaurar</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+// ---------- /cd: cambiar carpeta sin cambiar de conversación ----------
+
+export function CdSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+  const directory = useStore((s) => s.directory);
+  const home = useStore((s) => s.home);
+  const hasSession = useStore((s) => !!s.sessionId);
+  return (
+    <Sheet visible={visible} onClose={onClose} title="Cambiar carpeta de trabajo" tall>
+      <Text style={s.cdHelp}>
+        {hasSession ? "La conversación sigue igual; opencode trabajará en la carpeta que elijas." : "La próxima conversación empezará en la carpeta que elijas."}
+      </Text>
+      {visible && (
+        <FolderBrowser
+          start={directory ?? home ?? "/"}
+          pickLabel="Usar esta carpeta"
+          onPick={(d) => {
+            onClose();
+            if (d !== directory) changeDirectory(d);
+          }}
+        />
+      )}
+    </Sheet>
+  );
+}
+
+// ---------- Panel derecho: tus últimos mensajes ----------
+
+const PANEL_W = Math.min(Dimensions.get("window").width * 0.84, 360);
+
+function ago(t: number) {
+  const m = Math.round((Date.now() - t) / 60000);
+  if (m < 1) return "ahora";
+  if (m < 60) return `hace ${m} min`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `hace ${h} h`;
+  return new Date(t).toLocaleDateString();
+}
+
+export function HistoryPanel({
+  open,
+  onClose,
+  messages,
+  onJump,
+  onLongPress,
+}: {
+  open: boolean;
+  onClose: () => void;
+  messages: Message[];
+  onJump: (m: Message) => void;
+  onLongPress: (m: Message) => void;
+}) {
+  const insets = useSafeAreaInsets();
+  const anim = useRef(new Animated.Value(0)).current;
+  const [all, setAll] = useState(false);
+  useEffect(() => {
+    if (!open) setAll(false);
+    Animated.timing(anim, { toValue: open ? 1 : 0, duration: 230, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+  }, [open, anim]);
+
+  const mine = useMemo(() => messages.filter((m) => m.info.role === "user" && messageText(m)).reverse(), [messages]);
+  const shown = all ? mine : mine.slice(0, 5);
+
+  // Deslizar hacia la derecha para cerrar.
+  const pan = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_e, g) => g.dx > 12 && Math.abs(g.dy) < Math.abs(g.dx),
+        onPanResponderRelease: (_e, g) => {
+          if (g.dx > 50) onClose();
+        },
+      }),
+    [onClose],
+  );
+
+  return (
+    <>
+      <Animated.View pointerEvents={open ? "auto" : "none"} style={[StyleSheet.absoluteFill, { backgroundColor: C.overlay, opacity: anim }]}>
+        <Pressable style={{ flex: 1 }} onPress={onClose} />
+      </Animated.View>
+      <Animated.View
+        {...pan.panHandlers}
+        style={[
+          s.panel,
+          { width: PANEL_W, paddingTop: insets.top + 12, paddingBottom: insets.bottom + 10 },
+          { transform: [{ translateX: anim.interpolate({ inputRange: [0, 1], outputRange: [PANEL_W, 0] }) }] },
+        ]}
+      >
+        <View style={s.panelHead}>
+          <Text style={s.panelTitle}>Tus mensajes</Text>
+          <Text style={s.panelCount}>{mine.length}</Text>
+        </View>
+        <ScrollView contentContainerStyle={{ paddingBottom: 12 }}>
+          {shown.map((m) => (
+            <Pressable
+              key={m.info.id}
+              onPress={() => onJump(m)}
+              onLongPress={() => onLongPress(m)}
+              style={({ pressed }) => [s.hItem, pressed && { backgroundColor: C.elevated }]}
+            >
+              <Text style={s.hText} numberOfLines={all ? 2 : 3}>
+                {messageText(m)}
+              </Text>
+              <Text style={s.hTime}>{ago(m.info.time.created)}</Text>
+            </Pressable>
+          ))}
+          {!mine.length && <Text style={s.empty}>Todavía no enviaste mensajes en esta conversación.</Text>}
+          {!all && mine.length > 5 && (
+            <Pressable testID="btn-history-all" onPress={() => setAll(true)} style={s.more} hitSlop={8}>
+              <Ionicons name="ellipsis-horizontal" size={22} color={C.muted} />
+              <Text style={s.moreTxt}>Ver los {mine.length}</Text>
+            </Pressable>
+          )}
+        </ScrollView>
+      </Animated.View>
+    </>
+  );
+}
+
+// Franja invisible en el borde derecho: deslizar hacia la izquierda abre el panel.
+export function RightEdgeSwipe({ onOpen, top, bottom }: { onOpen: () => void; top: number; bottom: number }) {
+  const pan = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => false,
+        onMoveShouldSetPanResponder: (_e, g) => g.dx < -8 && Math.abs(g.dy) < Math.abs(g.dx),
+        onPanResponderRelease: (_e, g) => {
+          if (g.dx < -40 || g.vx < -0.5) onOpen();
+        },
+      }),
+    [onOpen],
+  );
+  return <View {...pan.panHandlers} style={[s.edge, { top, bottom }]} />;
+}
+
+const s = StyleSheet.create({
+  preview: { color: C.muted, fontSize: 14, lineHeight: 20, backgroundColor: C.elevated, borderRadius: R.md, padding: 12, marginBottom: 10 },
+  action: { flexDirection: "row", alignItems: "center", gap: 14, padding: 12, borderRadius: R.md },
+  actionIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: C.elevated, alignItems: "center", justifyContent: "center" },
+  actionTitle: { color: C.text, fontSize: 16, fontWeight: "600" },
+  actionDesc: { color: C.muted, fontSize: 12, lineHeight: 17, marginTop: 2 },
+  banner: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: C.accentSoft, borderRadius: R.md, paddingHorizontal: 12, paddingVertical: 9, marginBottom: 8 },
+  bannerTxt: { color: C.textSoft, fontSize: 13, flex: 1, lineHeight: 18 },
+  bannerBtn: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: R.pill, backgroundColor: C.elevated },
+  bannerBtnTxt: { color: C.text, fontSize: 13, fontWeight: "600" },
+  cdHelp: { color: C.muted, fontSize: 13, lineHeight: 19, marginBottom: 10, paddingHorizontal: 4 },
+  panel: { position: "absolute", top: 0, bottom: 0, right: 0, backgroundColor: C.surface, borderLeftWidth: 1, borderLeftColor: C.border, paddingHorizontal: 12 },
+  panelHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 6, marginBottom: 10 },
+  panelTitle: { color: C.text, fontSize: 18, fontWeight: "700" },
+  panelCount: { color: C.faint, fontSize: 13 },
+  hItem: { paddingHorizontal: 10, paddingVertical: 11, borderRadius: R.md, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.border },
+  hText: { color: C.textSoft, fontSize: 15, lineHeight: 21 },
+  hTime: { color: C.faint, fontSize: 11, marginTop: 4 },
+  empty: { color: C.faint, fontSize: 14, textAlign: "center", marginTop: 30, paddingHorizontal: 16, lineHeight: 20 },
+  more: { alignItems: "center", paddingVertical: 14, gap: 2 },
+  moreTxt: { color: C.faint, fontSize: 12 },
+  edge: { position: "absolute", right: 0, width: 26 },
+});

@@ -26,7 +26,7 @@ function parentOf(p: string) {
   return parts.join("/") || "/";
 }
 
-function FolderBrowser({ start, onPick, pickLabel }: { start: string; onPick: (dir: string) => void; pickLabel: string }) {
+export function FolderBrowser({ start, onPick, pickLabel }: { start: string; onPick: (dir: string) => void; pickLabel: string }) {
   const home = useStore((s) => s.home);
   const [dir, setDir] = useState(start);
   const [items, setItems] = useState<FileEntry[] | null>(null);

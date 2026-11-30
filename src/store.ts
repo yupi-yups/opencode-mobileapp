@@ -404,7 +404,8 @@ export async function send(text: string) {
     const sid = id;
     set((st) => ({ status: { ...st.status, [sid]: "busy" }, errors: { ...st.errors, [sid]: undefined } }));
     const changed = await api.prompt(sessionOf(sid, directory), { text, model: state.model, agent: state.agent });
-    applyChanged(sid, changed);
+    // Enviar un mensaje confirma un "revertir" pendiente.
+    applyChanged(sid, { ...(changed || {}), revert: null });
   } catch (e) {
     if (id) {
       const sid = id;
@@ -470,6 +471,106 @@ export async function compactSession() {
     }
   } catch (e) {
     set((st) => ({ status: { ...st.status, [sid]: "idle" }, errors: { ...st.errors, [sid]: errMsg(e) } }));
+  }
+}
+
+export function messageText(m?: Message) {
+  return (m?.parts ?? [])
+    .filter((p) => p.type === "text" && !p.synthetic)
+    .map((p) => p.text ?? "")
+    .join("\n")
+    .trim();
+}
+
+function patchSession(id: string, patch: Partial<Session>) {
+  set((st) => (st.sessions[id] ? { sessions: { ...st.sessions, [id]: { ...st.sessions[id], ...patch } } } : {}));
+}
+
+// Deshace un mensaje tuyo y todo lo que vino después (también los cambios en archivos).
+// Hasta que envíes otro mensaje, se puede restaurar.
+export async function revertTo(messageID: string) {
+  const sid = state.sessionId;
+  const s = sid ? state.sessions[sid] : undefined;
+  if (!api || !sid || !s) return false;
+  if (state.status[sid] === "busy") {
+    showToast("Espera a que opencode termine, o detenlo con ■.");
+    return false;
+  }
+  try {
+    await api.revert(s, messageID);
+    patchSession(sid, { revert: { messageID } });
+    return true;
+  } catch (e) {
+    showToast(errMsg(e));
+    return false;
+  }
+}
+
+export async function undoRevert() {
+  const sid = state.sessionId;
+  const s = sid ? state.sessions[sid] : undefined;
+  if (!api || !sid || !s) return;
+  try {
+    await api.unrevert(s);
+    patchSession(sid, { revert: null });
+  } catch (e) {
+    showToast(errMsg(e));
+  }
+}
+
+// Crea una conversación nueva con todo lo anterior a ese mensaje.
+export async function forkFrom(messageID: string) {
+  const sid = state.sessionId;
+  const s = sid ? state.sessions[sid] : undefined;
+  if (!api || !sid || !s) return false;
+  try {
+    const f = await api.fork(s, messageID);
+    if (!f?.id) throw new Error("opencode no devolvió la conversación nueva.");
+    const fs: Session = { ...f, directory: f.directory || s.directory, parentID: undefined };
+    set((st) => ({ sessions: { ...st.sessions, [fs.id]: fs } }));
+    selectSession(fs.id);
+    showToast("Conversación bifurcada");
+    return true;
+  } catch (e) {
+    showToast(errMsg(e));
+    return false;
+  }
+}
+
+export function resolvePath(input: string) {
+  let p = input.trim().replace(/^["']|["']$/g, "");
+  const base = (state.directory ?? state.home ?? "/").replace(/\/+$/, "") || "/";
+  if (p === "~" || p.startsWith("~/")) p = (state.home ?? "/").replace(/\/+$/, "") + p.slice(1);
+  else if (!p.startsWith("/")) p = base + "/" + p;
+  const out: string[] = [];
+  for (const seg of p.split("/")) {
+    if (!seg || seg === ".") continue;
+    if (seg === "..") out.pop();
+    else out.push(seg);
+  }
+  return "/" + out.join("/");
+}
+
+// Cambia la carpeta de trabajo. Si hay una conversación abierta, se mueve con ella.
+export async function changeDirectory(directory: string) {
+  if (!api) return;
+  const sid = state.sessionId;
+  const s = sid ? state.sessions[sid] : undefined;
+  if (!s || !sid) {
+    addProject(directory);
+    showToast(`Carpeta: ${directory}`);
+    return;
+  }
+  try {
+    await api.move(s, directory);
+    patchSession(sid, { directory });
+    if (!state.prefs.projects.includes(directory)) updatePrefs({ projects: [...state.prefs.projects, directory] });
+    set({ directory });
+    updatePrefs({ lastDirectory: directory });
+    loadMeta(directory);
+    showToast(`Carpeta cambiada a ${directory}`);
+  } catch (e) {
+    showToast(errMsg(e));
   }
 }
 

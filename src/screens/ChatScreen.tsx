@@ -15,6 +15,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { CdSheet, HistoryPanel, MessageActions, RevertBanner, RightEdgeSwipe } from "../components/ChatExtras";
 import { DrawerContent } from "../components/Drawer";
 import { MessageItem } from "../components/MessageItem";
 import { ContextBadge, ContextSheet, handleSlash, SlashMenu } from "../components/Commands";
@@ -86,13 +87,35 @@ export function ChatScreen() {
   const [projects, setProjects] = useState(false);
   const [settings, setSettings] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
+  const [actionMsg, setActionMsg] = useState<Message | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [cdOpen, setCdOpen] = useState(false);
+  const [highlightId, setHighlightId] = useState<string | null>(null);
+  const listRef = useRef<FlatList<Message>>(null);
   const anim = useRef(new Animated.Value(0)).current;
 
   const busy = status === "busy" || status === "retry";
   const perms = useMemo(() => Object.values(allPerms).filter((p) => p.sessionID === sessionId), [allPerms, sessionId]);
   const qs = useMemo(() => Object.values(allQs).filter((q) => q.sessionID === sessionId), [allQs, sessionId]);
-  const reversed = useMemo(() => (messages ? [...messages].reverse() : []), [messages]);
-  const last = messages?.[messages.length - 1];
+  // Si hay un "revertir" pendiente, se ocultan ese mensaje y los siguientes.
+  const revertIdx = session?.revert?.messageID && messages ? messages.findIndex((m) => m.info.id === session.revert!.messageID) : -1;
+  const visibleMsgs = useMemo(() => (messages && revertIdx >= 0 ? messages.slice(0, revertIdx) : messages), [messages, revertIdx]);
+  const hiddenCount = messages && revertIdx >= 0 ? messages.slice(revertIdx).filter((m) => m.info.role === "user").length : 0;
+  const reversed = useMemo(() => (visibleMsgs ? [...visibleMsgs].reverse() : []), [visibleMsgs]);
+  const last = visibleMsgs?.[visibleMsgs.length - 1];
+
+  useEffect(() => {
+    if (actionMsg) setHistoryOpen(false);
+  }, [actionMsg]);
+
+  const jumpTo = (m: Message) => {
+    setHistoryOpen(false);
+    const index = reversed.findIndex((x) => x.info.id === m.info.id);
+    if (index < 0) return;
+    setHighlightId(m.info.id);
+    setTimeout(() => setHighlightId((h) => (h === m.info.id ? null : h)), 1800);
+    listRef.current?.scrollToIndex({ index, viewPosition: 0.3, animated: true });
+  };
   const showTyping = busy && !hasVisibleContent(last);
 
   useEffect(() => {
@@ -105,12 +128,16 @@ export function ChatScreen() {
         setDrawer(false);
         return true;
       }
+      if (historyOpen) {
+        setHistoryOpen(false);
+        return true;
+      }
       return false;
     });
     return () => sub.remove();
-  }, [drawer]);
+  }, [drawer, historyOpen]);
 
-  const slashHandlers = { openModels: () => setModels(true), openContext: () => setContextOpen(true) };
+  const slashHandlers = { openModels: () => setModels(true), openContext: () => setContextOpen(true), openCd: () => setCdOpen(true) };
 
   const submit = async () => {
     const t = text.trim();
@@ -149,6 +176,11 @@ export function ChatScreen() {
               <Ionicons name="chevron-down" size={12} color={C.faint} />
             </View>
           </Pressable>
+          {!!sessionId && (
+            <Pressable testID="btn-history" hitSlop={6} onPress={() => setHistoryOpen(true)} style={s.iconBtnSm}>
+              <Ionicons name="time-outline" size={22} color={C.text} />
+            </Pressable>
+          )}
           <Pressable testID="btn-new" hitSlop={10} onPress={() => newChat()} style={s.iconBtn}>
             <Ionicons name="create-outline" size={23} color={C.text} />
           </Pressable>
@@ -172,10 +204,17 @@ export function ChatScreen() {
           </View>
         ) : (
           <FlatList
+            ref={listRef}
             data={reversed}
             inverted
             keyExtractor={(m) => m.info.id}
-            renderItem={({ item, index }) => <MessageItem msg={item} live={busy && index === 0} />}
+            renderItem={({ item, index }) => (
+              <MessageItem msg={item} live={busy && index === 0} onLongPress={setActionMsg} highlight={item.info.id === highlightId} />
+            )}
+            onScrollToIndexFailed={(info) => {
+              listRef.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: false });
+              setTimeout(() => listRef.current?.scrollToIndex({ index: info.index, viewPosition: 0.3, animated: true }), 250);
+            }}
             contentContainerStyle={s.list}
             keyboardDismissMode="interactive"
             keyboardShouldPersistTaps="handled"
@@ -200,6 +239,7 @@ export function ChatScreen() {
         )}
 
         <View style={[s.composerWrap, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+          {hiddenCount > 0 && <RevertBanner hidden={hiddenCount} />}
           <SlashMenu text={text} handlers={slashHandlers} onPick={(fill) => setText(fill ?? "")} />
           <View style={s.composer}>
             <TextInput
@@ -260,6 +300,21 @@ export function ChatScreen() {
         />
       </Animated.View>
 
+      {!!sessionId && !drawer && !historyOpen && (
+        <RightEdgeSwipe onOpen={() => setHistoryOpen(true)} top={insets.top + 70} bottom={150} />
+      )}
+      <HistoryPanel
+        open={historyOpen}
+        onClose={() => setHistoryOpen(false)}
+        messages={visibleMsgs ?? []}
+        onJump={jumpTo}
+        onLongPress={(m) => {
+          setHistoryOpen(false);
+          setActionMsg(m);
+        }}
+      />
+      <MessageActions msg={actionMsg} onClose={() => setActionMsg(null)} setComposer={setText} />
+      <CdSheet visible={cdOpen} onClose={() => setCdOpen(false)} />
       <ModelPicker visible={models} onClose={() => setModels(false)} />
       <ContextSheet visible={contextOpen} onClose={() => setContextOpen(false)} />
       <ProjectSheet
@@ -277,6 +332,7 @@ export function ChatScreen() {
 const s = StyleSheet.create({
   header: { flexDirection: "row", alignItems: "center", paddingHorizontal: 8, paddingBottom: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.border },
   iconBtn: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  iconBtnSm: { width: 36, height: 44, alignItems: "center", justifyContent: "center" },
   headerMid: { flex: 1, alignItems: "center", paddingHorizontal: 6 },
   headerTitle: { color: C.text, fontSize: 16, fontWeight: "600" },
   headerSubRow: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 1 },

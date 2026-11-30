@@ -53,6 +53,10 @@ export interface OpencodeApi {
   commands(directory: string): Promise<Command[]>;
   runCommand(session: Session, name: string, args: string, opts: { model?: ModelRef; agent?: string }): Promise<Partial<Session> | void>;
   compact(session: Session, model?: ModelRef): Promise<unknown>;
+  revert(session: Session, messageID: string): Promise<unknown>;
+  unrevert(session: Session): Promise<unknown>;
+  fork(session: Session, messageID: string): Promise<Session>;
+  move(session: Session, directory: string): Promise<unknown>;
 }
 
 export abstract class BaseApi {
@@ -181,6 +185,18 @@ export class Api extends BaseApi implements OpencodeApi {
       },
       timeout: 30 * 60 * 1000,
     });
+  }
+  revert(session: Session, messageID: string) {
+    return this.req("POST", `/session/${session.id}/revert`, { query: { directory: session.directory }, body: { messageID } });
+  }
+  unrevert(session: Session) {
+    return this.req("POST", `/session/${session.id}/unrevert`, { query: { directory: session.directory } });
+  }
+  fork(session: Session, messageID: string) {
+    return this.req<Session>("POST", `/session/${session.id}/fork`, { query: { directory: session.directory }, body: { messageID } });
+  }
+  async move(_session: Session, _directory: string): Promise<unknown> {
+    throw new Error("Cambiar de carpeta sin cambiar de conversación requiere opencode v2.");
   }
   compact(session: Session, model?: ModelRef) {
     return this.req("POST", `/session/${session.id}/summarize`, {

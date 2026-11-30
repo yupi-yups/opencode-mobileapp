@@ -120,7 +120,17 @@ function Reasoning({ text, live }: { text: string; live: boolean }) {
   );
 }
 
-export const MessageItem = memo(function MessageItem({ msg, live }: { msg: Message; live: boolean }) {
+export const MessageItem = memo(function MessageItem({
+  msg,
+  live,
+  onLongPress,
+  highlight,
+}: {
+  msg: Message;
+  live: boolean;
+  onLongPress?: (m: Message) => void;
+  highlight?: boolean;
+}) {
   if (msg.info.role === "user") {
     const text = msg.parts
       .filter((p) => p.type === "text" && !p.synthetic)
@@ -131,23 +141,36 @@ export const MessageItem = memo(function MessageItem({ msg, live }: { msg: Messa
     if (!text && !files.length) return null;
     return (
       <View style={s.userRow}>
-        <View style={s.userBubble}>
+        <Pressable
+          onLongPress={onLongPress ? () => onLongPress(msg) : undefined}
+          delayLongPress={350}
+          style={({ pressed }) => [s.userBubble, (pressed || highlight) && { backgroundColor: C.borderStrong }]}
+        >
           {files.map((f) => (
             <View key={f.id} style={s.fileChip}>
               <Ionicons name="attach" size={14} color={C.muted} />
               <Text style={s.fileTxt}>{f.filename ?? "archivo"}</Text>
             </View>
           ))}
-          {!!text && (
-            <Text style={s.userText} selectable>
-              {text}
-            </Text>
-          )}
-        </View>
+          {!!text && <Text style={s.userText}>{text}</Text>}
+        </Pressable>
       </View>
     );
   }
 
+  const loc = msg.parts.find((p) => p.type === "location");
+  if (loc) {
+    return (
+      <View style={s.compactRow}>
+        <View style={s.compactLine} />
+        <Ionicons name="folder-open-outline" size={13} color={C.faint} />
+        <Text style={s.compactTxt} numberOfLines={1}>
+          Carpeta: {String(loc.text).split("/").filter(Boolean).pop() ?? loc.text}
+        </Text>
+        <View style={s.compactLine} />
+      </View>
+    );
+  }
   if (msg.parts.some((p) => p.type === "compaction")) {
     const running = msg.parts.some((p) => p.type === "compaction" && p.text === "running");
     return (
