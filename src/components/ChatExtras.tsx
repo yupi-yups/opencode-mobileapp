@@ -1,7 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Animated, Dimensions, Easing, PanResponder, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Animated, Dimensions, Easing, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { changeDirectory, forkFrom, messageText, revertTo, showToast, undoRevert, useStore } from "../store";
 import { C, R } from "../theme";
@@ -11,16 +11,30 @@ import { Sheet } from "./Sheet";
 
 // ---------- Menú al mantener presionado un mensaje tuyo ----------
 
+// Convierte un texto en cita de Markdown ("> …") para pegarla en tu próximo mensaje.
+export function quote(text: string) {
+  return (
+    text
+      .trim()
+      .split("\n")
+      .map((l) => (l.trim() ? "> " + l : ">"))
+      .join("\n") + "\n\n"
+  );
+}
+
 export function MessageActions({
   msg,
   onClose,
   setComposer,
+  appendComposer,
 }: {
   msg: Message | null;
   onClose: () => void;
   setComposer: (t: string) => void;
+  appendComposer: (t: string) => void;
 }) {
   const text = messageText(msg ?? undefined);
+  const [selecting, setSelecting] = useState<string | null>(null);
   const Item = ({ icon, title, desc, onPress, danger }: { icon: keyof typeof Ionicons.glyphMap; title: string; desc: string; onPress: () => void; danger?: boolean }) => (
     <Pressable style={({ pressed }) => [s.action, pressed && { backgroundColor: C.elevated }]} onPress={onPress}>
       <View style={[s.actionIcon, danger && { backgroundColor: C.dangerSoft }]}>
@@ -32,6 +46,56 @@ export function MessageActions({
       </View>
     </Pressable>
   );
+  const copy = async (t: string) => {
+    await Clipboard.setStringAsync(t);
+    showToast("Texto copiado");
+  };
+
+  if (msg?.info.role === "assistant" || selecting !== null) {
+    return (
+      <>
+        <Sheet visible={!!msg && selecting === null} onClose={onClose}>
+          <Text style={s.preview} numberOfLines={3}>
+            {text}
+          </Text>
+          <Item
+            icon="copy-outline"
+            title="Copiar"
+            desc="Copia toda la respuesta."
+            onPress={() => {
+              onClose();
+              copy(text);
+            }}
+          />
+          <Item
+            icon="chatbox-ellipses-outline"
+            title="Citar"
+            desc="Agrega la respuesta como cita en tu próximo mensaje."
+            onPress={() => {
+              onClose();
+              appendComposer(quote(text));
+            }}
+          />
+          <Item
+            icon="text-outline"
+            title="Seleccionar texto"
+            desc="Elige solo una parte para copiarla o citarla."
+            onPress={() => setSelecting(text)}
+          />
+        </Sheet>
+        <SelectTextSheet
+          text={selecting}
+          onClose={() => {
+            setSelecting(null);
+            onClose();
+          }}
+          onCopy={copy}
+          onQuote={(t) => appendComposer(quote(t))}
+        />
+      </>
+    );
+  }
+
   return (
     <Sheet visible={!!msg} onClose={onClose}>
       {!!text && (
@@ -70,6 +134,70 @@ export function MessageActions({
           if (m && (await forkFrom(m.info.id))) setComposer(text);
         }}
       />
+    </Sheet>
+  );
+}
+
+// ---------- Seleccionar una parte del texto ----------
+
+function SelectTextSheet({
+  text,
+  onClose,
+  onCopy,
+  onQuote,
+}: {
+  text: string | null;
+  onClose: () => void;
+  onCopy: (t: string) => void;
+  onQuote: (t: string) => void;
+}) {
+  const [sel, setSel] = useState({ start: 0, end: 0 });
+  useEffect(() => {
+    if (text !== null) setSel({ start: 0, end: 0 });
+  }, [text]);
+  const chosen = text ? text.slice(Math.min(sel.start, sel.end), Math.max(sel.start, sel.end)) : "";
+  const has = chosen.trim().length > 0;
+  return (
+    <Sheet visible={text !== null} onClose={onClose} title="Seleccionar texto" tall>
+      <Text style={s.selHelp}>Mantén presionado y arrastra para marcar la parte que quieres.</Text>
+      <View style={s.selBox}>
+        <TextInput
+          testID="select-text"
+          value={text ?? ""}
+          onChangeText={() => {}}
+          multiline
+          showSoftInputOnFocus={false}
+          contextMenuHidden={false}
+          caretHidden
+          scrollEnabled
+          onSelectionChange={(e) => setSel(e.nativeEvent.selection)}
+          style={s.selInput}
+          textAlignVertical="top"
+        />
+      </View>
+      <Text style={s.selCount}>{has ? `${chosen.trim().length} caracteres seleccionados` : "Nada seleccionado: se usará todo el texto"}</Text>
+      <View style={s.selActions}>
+        <Pressable
+          style={[s.selBtn, { backgroundColor: C.text }]}
+          onPress={() => {
+            onQuote(has ? chosen : text ?? "");
+            onClose();
+          }}
+        >
+          <Ionicons name="chatbox-ellipses-outline" size={17} color="#111" />
+          <Text style={[s.selBtnTxt, { color: "#111" }]}>{has ? "Citar selección" : "Citar todo"}</Text>
+        </Pressable>
+        <Pressable
+          style={s.selBtn}
+          onPress={() => {
+            onCopy(has ? chosen : text ?? "");
+            onClose();
+          }}
+        >
+          <Ionicons name="copy-outline" size={17} color={C.text} />
+          <Text style={s.selBtnTxt}>{has ? "Copiar selección" : "Copiar todo"}</Text>
+        </Pressable>
+      </View>
     </Sheet>
   );
 }
@@ -234,6 +362,13 @@ const s = StyleSheet.create({
   bannerTxt: { color: C.textSoft, fontSize: 13, flex: 1, lineHeight: 18 },
   bannerBtn: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: R.pill, backgroundColor: C.elevated },
   bannerBtnTxt: { color: C.text, fontSize: 13, fontWeight: "600" },
+  selHelp: { color: C.muted, fontSize: 13, marginBottom: 8, paddingHorizontal: 4 },
+  selBox: { flex: 1, backgroundColor: C.elevated, borderRadius: R.md, borderWidth: 1, borderColor: C.border },
+  selInput: { flex: 1, color: C.text, fontSize: 15, lineHeight: 22, padding: 12 },
+  selCount: { color: C.faint, fontSize: 12, marginVertical: 8, paddingHorizontal: 4 },
+  selActions: { flexDirection: "row", gap: 8 },
+  selBtn: { flex: 1, height: 46, borderRadius: R.pill, borderWidth: 1, borderColor: C.border, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 },
+  selBtnTxt: { color: C.text, fontSize: 14, fontWeight: "600" },
   cdHelp: { color: C.muted, fontSize: 13, lineHeight: 19, marginBottom: 10, paddingHorizontal: 4 },
   panel: { position: "absolute", top: 0, bottom: 0, right: 0, backgroundColor: C.surface, borderLeftWidth: 1, borderLeftColor: C.border, paddingHorizontal: 12 },
   panelHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 6, marginBottom: 10 },

@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import * as Clipboard from "expo-clipboard";
 import React, { memo, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { C, mono, R } from "../theme";
@@ -187,8 +188,17 @@ export const MessageItem = memo(function MessageItem({
 
   const visible = msg.parts.filter((p) => ["text", "reasoning", "tool", "patch"].includes(p.type) && !(p.type === "text" && p.synthetic));
   const err = msg.info.error;
+  const fullText = visible
+    .filter((p) => p.type === "text")
+    .map((p) => p.text ?? "")
+    .join("\n\n")
+    .trim();
   return (
-    <View style={s.assistant}>
+    <Pressable
+      onLongPress={onLongPress && fullText ? () => onLongPress(msg) : undefined}
+      delayLongPress={350}
+      style={[s.assistant, highlight && { backgroundColor: C.surface, borderRadius: R.md }]}
+    >
       {visible.map((p) => {
         if (p.type === "text") return p.text?.trim() ? <Markdown key={p.id} text={p.text} /> : null;
         if (p.type === "reasoning") return p.text?.trim() ? <Reasoning key={p.id} text={p.text} live={live && !msg.info.time.completed} /> : null;
@@ -212,9 +222,29 @@ export const MessageItem = memo(function MessageItem({
         </View>
       )}
       {err?.name === "MessageAbortedError" && <Text style={s.aborted}>Detenido</Text>}
-    </View>
+      {!!fullText && !!msg.info.time.completed && <CopyButton text={fullText} />}
+    </Pressable>
   );
 });
+
+// Botón pequeño bajo cada respuesta, como en las apps de IA.
+function CopyButton({ text }: { text: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <Pressable
+      hitSlop={10}
+      style={s.copyRow}
+      onPress={async () => {
+        await Clipboard.setStringAsync(text);
+        setDone(true);
+        setTimeout(() => setDone(false), 1500);
+      }}
+    >
+      <Ionicons name={done ? "checkmark" : "copy-outline"} size={15} color={C.faint} />
+      {done && <Text style={s.copyTxt}>Copiado</Text>}
+    </Pressable>
+  );
+}
 
 const s = StyleSheet.create({
   userRow: { alignItems: "flex-end", marginBottom: 18, marginTop: 4 },
@@ -247,6 +277,8 @@ const s = StyleSheet.create({
   errorBox: { flexDirection: "row", gap: 8, backgroundColor: C.dangerSoft, borderRadius: R.md, padding: 10, alignItems: "flex-start" },
   errorTxt: { color: C.danger, fontSize: 14, flex: 1, lineHeight: 20 },
   aborted: { color: C.faint, fontSize: 13, fontStyle: "italic" },
+  copyRow: { flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start", paddingVertical: 4, marginTop: -2 },
+  copyTxt: { color: C.faint, fontSize: 12 },
   compactRow: { flexDirection: "row", alignItems: "center", gap: 8, marginVertical: 14 },
   compactLine: { flex: 1, height: 1, backgroundColor: C.border },
   compactTxt: { color: C.faint, fontSize: 12 },

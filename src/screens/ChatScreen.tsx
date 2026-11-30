@@ -313,7 +313,12 @@ export function ChatScreen() {
           setActionMsg(m);
         }}
       />
-      <MessageActions msg={actionMsg} onClose={() => setActionMsg(null)} setComposer={setText} />
+      <MessageActions
+        msg={actionMsg}
+        onClose={() => setActionMsg(null)}
+        setComposer={setText}
+        appendComposer={(q) => setText((t) => (t.trim() ? t.replace(/\s*$/, "\n\n") : "") + q)}
+      />
       <CdSheet visible={cdOpen} onClose={() => setCdOpen(false)} />
       <ModelPicker visible={models} onClose={() => setModels(false)} />
       <ContextSheet visible={contextOpen} onClose={() => setContextOpen(false)} />
