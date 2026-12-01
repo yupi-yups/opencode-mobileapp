@@ -1,9 +1,12 @@
 import { Ionicons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
-import React, { memo, useState } from "react";
+import React, { memo, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { C, mono, R } from "../theme";
 import type { Message, Part } from "../types";
+import { imagesInMessage } from "../images";
+import { useStore } from "../store";
+import { ImageAttachments } from "./Images";
 import { Markdown } from "./Markdown";
 import { Sheet } from "./Sheet";
 
@@ -212,6 +215,8 @@ export const MessageItem = memo(function MessageItem({
   onLongPress?: (m: Message) => void;
   highlight?: boolean;
 }) {
+  const baseDir = useStore((st) => st.sessions[msg.info.sessionID]?.directory);
+  const images = useMemo(() => imagesInMessage(msg), [msg]);
   if (msg.info.role === "user") {
     const text = msg.parts
       .filter((p) => p.type === "text" && !p.synthetic)
@@ -235,6 +240,11 @@ export const MessageItem = memo(function MessageItem({
           ))}
           {!!text && <Text style={s.userText}>{text}</Text>}
         </Pressable>
+        {images.length > 0 && (
+          <View style={s.userImages}>
+            <ImageAttachments paths={images} keyId={msg.info.id} baseDir={baseDir} />
+          </View>
+        )}
       </View>
     );
   }
@@ -302,6 +312,7 @@ export const MessageItem = memo(function MessageItem({
         </View>
       )}
       {err?.name === "MessageAbortedError" && <Text style={s.aborted}>Detenido</Text>}
+      {images.length > 0 && <ImageAttachments paths={images} keyId={msg.info.id} baseDir={baseDir} />}
       {!!fullText && !!msg.info.time.completed && <CopyButton text={fullText} />}
     </View>
   );
@@ -366,6 +377,7 @@ const s = StyleSheet.create({
   errorBox: { flexDirection: "row", gap: 8, backgroundColor: C.dangerSoft, borderRadius: R.md, padding: 10, alignItems: "flex-start" },
   errorTxt: { color: C.danger, fontSize: 14, flex: 1, lineHeight: 20 },
   aborted: { color: C.faint, fontSize: 13, fontStyle: "italic" },
+  userImages: { width: "85%", marginTop: 8 },
   copyRow: { flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start", paddingVertical: 4, marginTop: -2 },
   copyTxt: { color: C.faint, fontSize: 12 },
   compactRow: { flexDirection: "row", alignItems: "center", gap: 8, marginVertical: 14 },

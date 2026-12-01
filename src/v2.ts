@@ -1,6 +1,7 @@
 // Cliente para opencode v2 (rutas /api/*). Convierte todo al formato interno
 // de la app (el mismo de v1), para que las pantallas no cambien.
-import { type AppEvent, BaseApi, type OpencodeApi } from "./api";
+import { ApiError, type AppEvent, BaseApi, type OpencodeApi } from "./api";
+import { cacheFileFor, File, splitPath } from "./images";
 import type { Agent, Command, FileEntry, Message, ModelRef, Part, PermissionRequest, Provider, QuestionRequest, Session } from "./types";
 
 const list = <T,>(r: any): T[] => (Array.isArray(r) ? r : Array.isArray(r?.data) ? r.data : []);
@@ -249,6 +250,25 @@ export class ApiV2 extends BaseApi implements OpencodeApi {
   async fork(session: Session, messageID: string) {
     const r = await this.req<any>("POST", `/api/session/${session.id}/fork`, { body: { before: messageID } });
     return toSession(r?.data ?? r);
+  }
+  async fetchImage(path: string, key: string, baseDir?: string) {
+    const f = cacheFileFor(path, key);
+    if (f.exists) return f.uri;
+    // opencode solo entrega archivos dentro de la carpeta indicada: si la imagen está en la
+    // carpeta de la conversación usamos esa; si no, la carpeta de la propia imagen.
+    const base = baseDir?.replace(/\/+$/, "");
+    const inside = !!base && path.startsWith(base + "/");
+    const { dir, name } = inside ? { dir: base!, name: path.slice(base!.length + 1) } : splitPath(path);
+    const url = this.url(`/api/fs/read/${name.split("/").map(encodeURIComponent).join("/")}`, loc(dir));
+    try {
+      const got = await File.downloadFileAsync(url, f, { headers: { Authorization: this.authHeader }, idempotent: true });
+      return got.uri;
+    } catch (e: any) {
+      try {
+        if (f.exists) f.delete();
+      } catch {}
+      throw new ApiError(/404/.test(String(e?.message)) ? "La imagen no existe en el computador." : "No se pudo descargar la imagen.", 404);
+    }
   }
   move(session: Session, directory: string) {
     return this.req("POST", `/api/session/${session.id}/move`, { body: { directory } });

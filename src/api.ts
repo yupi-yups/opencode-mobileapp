@@ -1,4 +1,5 @@
 import { encodeBase64 } from "./base64";
+import { cacheFileFor, File, splitPath } from "./images";
 import type {
   Agent,
   Command,
@@ -57,6 +58,8 @@ export interface OpencodeApi {
   unrevert(session: Session): Promise<unknown>;
   fork(session: Session, messageID: string): Promise<Session>;
   move(session: Session, directory: string): Promise<unknown>;
+  // Descarga un archivo de imagen del computador a la caché del teléfono y devuelve su uri local.
+  fetchImage(path: string, key: string, baseDir?: string): Promise<string>;
 }
 
 export abstract class BaseApi {
@@ -194,6 +197,14 @@ export class Api extends BaseApi implements OpencodeApi {
   }
   fork(session: Session, messageID: string) {
     return this.req<Session>("POST", `/session/${session.id}/fork`, { query: { directory: session.directory }, body: { messageID } });
+  }
+  async fetchImage(path: string, key: string) {
+    const f = cacheFileFor(path, key);
+    if (f.exists) return f.uri;
+    const r = await this.req<any>("GET", "/file/content", { query: { path, directory: splitPath(path).dir }, timeout: 60000 });
+    if (!r?.content || r.type !== "binary") throw new ApiError("No es una imagen o no existe.", 404);
+    await f.write(r.content, { encoding: "base64" });
+    return f.uri;
   }
   async move(_session: Session, _directory: string): Promise<unknown> {
     throw new Error("Cambiar de carpeta sin cambiar de conversación requiere opencode v2.");
