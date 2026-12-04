@@ -106,7 +106,7 @@ jobs:
       - name: Revisar resultado
         run: |
           grep RESULTADO resultado.txt
-          ! grep -q "SE CERRO\|NO LLEGÓ" resultado.txt
+          ! grep -q "SE CERRO\|NO LLEGÓ\|FALLO" resultado.txt
 
       - name: Guardar capturas y registros
         if: always()

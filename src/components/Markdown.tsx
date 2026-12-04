@@ -1,6 +1,6 @@
 import * as Clipboard from "expo-clipboard";
 import { Ionicons } from "@expo/vector-icons";
-import React, { memo, useState } from "react";
+import React, { memo, useRef, useState } from "react";
 import {
   Linking,
   Pressable,
@@ -9,6 +9,7 @@ import {
   Text,
   View,
 } from "react-native";
+import { attachQuote } from "../../modules/selectable-text";
 import { C, mono, R } from "../theme";
 
 // Renderizador de Markdown liviano: títulos, listas, citas, bloques de código,
@@ -175,77 +176,101 @@ function CodeBlock({ lang, text }: { lang: string; text: string }) {
   );
 }
 
-export const Markdown = memo(function Markdown({
-  text,
-  onLongPress,
-}: {
-  text: string;
-  onLongPress?: () => void;
-}) {
-  const blocks = parse(text);
-  return (
-    <View>
-      {blocks.map((b, i) => {
-        const el = renderBlock(b, i);
-        // Los bloques de código no responden a "mantener presionado" para que se puedan deslizar.
-        if (!onLongPress || b.k === "code") return el;
-        return (
-          <Pressable key={i} onLongPress={onLongPress} delayLongPress={350}>
-            {el}
-          </Pressable>
-        );
-      })}
-    </View>
-  );
-});
+// Contenido en línea (negrita, cursiva, código, enlaces) sin envolver en su propio <Text>.
+function inline(text: string, key: string): React.ReactNode {
+  return <Inline key={key} text={text} />;
+}
 
-function renderBlock(b: Block, i: number) {
+function blockNodes(b: Block, key: string): React.ReactNode {
   switch (b.k) {
     case "p":
-      return <Inline key={i} text={b.text} style={s.p} />;
+      return inline(b.text, key);
     case "h":
       return (
-        <Inline
-          key={i}
-          text={b.text}
-          style={[s.p, s.h, b.level <= 1 ? s.h1 : b.level === 2 ? s.h2 : s.h3]}
-        />
+        <Text key={key} style={[s.h, b.level <= 1 ? s.h1 : b.level === 2 ? s.h2 : s.h3]}>
+          <Inline text={b.text} />
+        </Text>
       );
-    case "code":
-      return <CodeBlock key={i} lang={b.lang} text={b.text} />;
     case "quote":
       return (
-        <View key={i} style={s.quote}>
-          <Inline
-            text={b.text}
-            style={[s.p, { color: C.textSoft, marginBottom: 0 }]}
-          />
-        </View>
+        <Text key={key} style={s.quoteTxt}>
+          {"▎ "}
+          <Inline text={b.text.replace(/\n/g, "\n▎ ")} />
+        </Text>
       );
     case "hr":
-      return <View key={i} style={s.hr} />;
-    default:
       return (
-        <View key={i} style={{ marginBottom: 10 }}>
-          {b.items.map((it, j) => (
-            <View key={j} style={s.li}>
-              <Text style={s.bullet}>
-                {b.k === "ol" ? `${it.n ?? j + 1}.` : "•"}
-              </Text>
-              <Inline
-                text={it.text}
-                style={[s.p, { flex: 1, marginBottom: 2 }]}
-              />
-            </View>
-          ))}
-        </View>
+        <Text key={key} style={s.hrTxt}>
+          {"────────────"}
+        </Text>
       );
+    case "ul":
+    case "ol":
+      return (
+        <Text key={key}>
+          {b.items.map((it, j) => (
+            <Text key={j}>
+              {j > 0 ? "\n" : ""}
+              <Text style={s.bullet}>{b.k === "ol" ? `${it.n ?? j + 1}.  ` : "•  "}</Text>
+              <Inline text={it.text} />
+            </Text>
+          ))}
+        </Text>
+      );
+    default:
+      return null;
   }
 }
 
+// Todo el texto entre bloques de código va en un solo <Text> seleccionable, para poder
+// marcar varios párrafos seguidos. En Android, el menú de selección incluye "Citar".
+function SelectableRun({ blocks, id }: { blocks: Block[]; id: string }) {
+  const ref = useRef<any>(null);
+  const attached = useRef(false);
+  return (
+    <Text
+      ref={ref}
+      selectable
+      selectionColor="rgba(232,130,90,0.35)"
+      style={s.p}
+      onLayout={() => {
+        if (!attached.current) {
+          attached.current = true;
+          attachQuote(ref.current);
+        }
+      }}
+    >
+      {blocks.map((b, i) => (
+        <Text key={i}>
+          {i > 0 ? "\n\n" : ""}
+          {blockNodes(b, id + ":" + i)}
+        </Text>
+      ))}
+    </Text>
+  );
+}
+
+export const Markdown = memo(function Markdown({ text }: { text: string; onLongPress?: () => void }) {
+  const blocks = parse(text);
+  const out: React.ReactNode[] = [];
+  let run: Block[] = [];
+  const flush = (k: number) => {
+    if (run.length) out.push(<SelectableRun key={"r" + k} id={"r" + k} blocks={run} />);
+    run = [];
+  };
+  blocks.forEach((b, i) => {
+    if (b.k === "code") {
+      flush(i);
+      out.push(<CodeBlock key={"c" + i} lang={b.lang} text={b.text} />);
+    } else run.push(b);
+  });
+  flush(blocks.length);
+  return <View>{out}</View>;
+});
+
 const s = StyleSheet.create({
   p: { color: C.text, fontSize: 16, lineHeight: 24, marginBottom: 10 },
-  h: { fontWeight: "700", marginTop: 6 },
+  h: { fontWeight: "700", color: C.text },
   h1: { fontSize: 22, lineHeight: 30 },
   h2: { fontSize: 19, lineHeight: 27 },
   h3: { fontSize: 17, lineHeight: 25 },
@@ -281,12 +306,7 @@ const s = StyleSheet.create({
   copyTxt: { color: C.muted, fontSize: 12 },
   code: { fontFamily: mono, fontSize: 13, lineHeight: 20, color: C.textSoft },
   li: { flexDirection: "row", gap: 8, paddingLeft: 4 },
-  bullet: { color: C.muted, fontSize: 16, lineHeight: 24, minWidth: 16 },
-  quote: {
-    borderLeftWidth: 3,
-    borderLeftColor: C.borderStrong,
-    paddingLeft: 12,
-    marginBottom: 10,
-  },
-  hr: { height: 1, backgroundColor: C.border, marginVertical: 12 },
+  bullet: { color: C.muted },
+  quoteTxt: { color: C.textSoft },
+  hrTxt: { color: C.border },
 });

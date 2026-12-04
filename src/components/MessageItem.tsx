@@ -5,7 +5,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from
 import { C, mono, R } from "../theme";
 import type { Message, Part } from "../types";
 import { imagesInMessage } from "../images";
-import { useStore } from "../store";
+import { requestQuote, useStore } from "../store";
 import { ImageAttachments } from "./Images";
 import { Markdown } from "./Markdown";
 import { Sheet } from "./Sheet";
@@ -289,7 +289,7 @@ export const MessageItem = memo(function MessageItem({
         // Solo el texto responde a "mantener presionado"; así las cajas de terminal se pueden deslizar.
         if (p.type === "text")
           return p.text?.trim() ? (
-            <Markdown key={p.id} text={p.text} onLongPress={onLongPress ? () => onLongPress(msg) : undefined} />
+            <Markdown key={p.id} text={p.text} />
           ) : null;
         if (p.type === "reasoning") return p.text?.trim() ? <Reasoning key={p.id} text={p.text} live={live && !msg.info.time.completed} /> : null;
         if (p.type === "tool") return <ToolRow key={p.id} part={p} />;
@@ -313,7 +313,14 @@ export const MessageItem = memo(function MessageItem({
       )}
       {err?.name === "MessageAbortedError" && <Text style={s.aborted}>Detenido</Text>}
       {images.length > 0 && <ImageAttachments paths={images} keyId={msg.info.id} baseDir={baseDir} />}
-      {!!fullText && !!msg.info.time.completed && <CopyButton text={fullText} />}
+      {!!fullText && !!msg.info.time.completed && (
+        <View style={s.footer}>
+          <CopyButton text={fullText} />
+          <Pressable hitSlop={10} style={s.copyRow} onPress={() => requestQuote(fullText)}>
+            <Ionicons name="chatbox-ellipses-outline" size={15} color={C.faint} />
+          </Pressable>
+        </View>
+      )}
     </View>
   );
 });
@@ -378,6 +385,7 @@ const s = StyleSheet.create({
   errorTxt: { color: C.danger, fontSize: 14, flex: 1, lineHeight: 20 },
   aborted: { color: C.faint, fontSize: 13, fontStyle: "italic" },
   userImages: { width: "85%", marginTop: 8 },
+  footer: { flexDirection: "row", gap: 16, alignItems: "center" },
   copyRow: { flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start", paddingVertical: 4, marginTop: -2 },
   copyTxt: { color: C.faint, fontSize: 12 },
   compactRow: { flexDirection: "row", alignItems: "center", gap: 8, marginVertical: 14 },

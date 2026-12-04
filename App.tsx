@@ -1,12 +1,13 @@
 import { StatusBar } from "expo-status-bar";
 import React, { useEffect, useState } from "react";
 import { ActivityIndicator, AppState, Linking, View } from "react-native";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { clearError, ErrorBoundary, ErrorScreen, installGlobalErrorHandler, useCurrentError } from "./src/ErrorScreen";
 import { decodePairingCode, findPairingCode } from "./src/pairing";
 import { ChatScreen } from "./src/screens/ChatScreen";
 import { PairScreen } from "./src/screens/PairScreen";
-import { getState, init, onAppForeground, pair, showToast, useStore } from "./src/store";
+import { getState, init, onAppBackground, onAppForeground, pair, showToast, useStore } from "./src/store";
 import { C } from "./src/theme";
 
 installGlobalErrorHandler();
@@ -35,6 +36,7 @@ export default function App() {
     });
     const sub = AppState.addEventListener("change", (st) => {
       if (st === "active") onAppForeground();
+      else if (st === "background") onAppBackground();
     });
     const link = Linking.addEventListener("url", ({ url }) => handleUrl(url));
     return () => {
@@ -44,6 +46,7 @@ export default function App() {
   }, []);
 
   return (
+    <GestureHandlerRootView style={{ flex: 1 }}>
     <SafeAreaProvider>
       <StatusBar style="light" />
       <View style={{ flex: 1, backgroundColor: C.bg }}>
@@ -70,5 +73,6 @@ export default function App() {
         )}
       </View>
     </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }

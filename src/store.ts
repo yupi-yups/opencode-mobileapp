@@ -2,7 +2,7 @@ import { useRef, useSyncExternalStore } from "react";
 import { Api, type AppEvent, type OpencodeApi } from "./api";
 import { EventStream } from "./events";
 import { ApiV2, detectVersion } from "./v2";
-import { loadConnection, loadPrefs, saveConnection, savePrefs, type Prefs } from "./storage";
+import { loadCache, loadConnection, loadPrefs, saveConnection, savePrefs, storeCache, type Prefs } from "./storage";
 import type {
   Agent,
   Command,
@@ -110,13 +110,26 @@ function errMsg(e: unknown) {
 // ---------- Arranque y vinculación ----------
 
 export async function init() {
-  const [conn, prefs] = await Promise.all([loadConnection(), loadPrefs()]);
+  const [conn, prefs, cache] = await Promise.all([loadConnection(), loadPrefs(), loadCache()]);
   set({
     prefs,
     model: prefs.model,
     agent: prefs.agent ?? "build",
     directory: prefs.lastDirectory,
   });
+  // Muestra al instante lo último que viste mientras se conecta con opencode.
+  if (conn && cache && cache.url === conn.url) {
+    set({
+      sessions: cache.sessions,
+      sessionsLoaded: true,
+      home: cache.home,
+      sessionId: prefs.lastSession && cache.sessions[prefs.lastSession] ? prefs.lastSession : undefined,
+      messages: cache.messages,
+      providers: cache.providers ?? [],
+      commands: cache.commands ?? [],
+      agents: cache.agents ?? [],
+    });
+  }
   if (conn) {
     connect(conn);
     // Revisa en segundo plano si opencode cambió de versión desde que se vinculó.
@@ -160,6 +173,7 @@ export async function unpair() {
   poller = null;
   stream?.stop();
   stream = null;
+  storeCache(null);
   api = null;
   await saveConnection(null);
   set({
@@ -196,6 +210,42 @@ function startPoller() {
   }, 5000);
 }
 
+let cacheTimer: ReturnType<typeof setTimeout> | null = null;
+function saveCache() {
+  if (cacheTimer) clearTimeout(cacheTimer);
+  cacheTimer = setTimeout(() => {
+    const st = state;
+    if (!st.conn) return;
+    const messages: Record<string, Message[]> = {};
+    const sid = st.sessionId;
+    if (sid && st.messages[sid]) messages[sid] = trimForCache(st.messages[sid]);
+    storeCache({
+      url: st.conn.url,
+      home: st.home,
+      sessions: st.sessions,
+      messages,
+      providers: st.providers,
+      commands: st.commands,
+      agents: st.agents,
+    });
+  }, 400);
+}
+
+// Guarda solo lo necesario para mostrar la conversación al abrir (sin salidas enormes).
+function trimForCache(msgs: Message[]): Message[] {
+  return msgs
+    .filter((m) => !m.info.id.startsWith("local-"))
+    .slice(-60)
+    .map((m) => ({
+      info: m.info,
+      parts: m.parts.map((p) =>
+        p.type === "tool" && p.state?.output && p.state.output.length > 4000
+          ? { ...p, state: { ...p.state, output: p.state.output.slice(0, 4000) + "\n…" } }
+          : p,
+      ),
+    }));
+}
+
 function connect(conn: Connection) {
   api = makeApi(conn);
   set({ conn });
@@ -214,26 +264,50 @@ function connect(conn: Connection) {
 }
 
 // Recarga todo lo importante (al conectar, reconectar o volver a la app).
+// Recarga en paralelo lo importante (antes era en serie y tardaba varios segundos).
 export async function resync() {
   if (!api) return;
   const a = api;
-  try {
-    const p = await a.pathInfo();
-    set({ home: p.home });
-    if (!state.directory) set({ directory: p.directory });
-  } catch {}
-  await refreshSessions();
+  const jobs: Promise<unknown>[] = [refreshSessions()];
+  if (state.sessionId) jobs.push(loadMessages(state.sessionId, true));
+  const path = state.home
+    ? Promise.resolve()
+    : a
+        .pathInfo()
+        .then((p) => {
+          set({ home: p.home });
+          if (!state.directory) set({ directory: p.directory });
+        })
+        .catch(() => {});
+  jobs.push(path);
+  await path;
   const dir = state.directory;
   if (dir) {
     loadMeta(dir);
     loadPending(dir);
   }
-  if (state.sessionId) loadMessages(state.sessionId, true);
+  await Promise.all(jobs);
 }
 
+let backgroundAt = 0;
+export function onAppBackground() {
+  backgroundAt = Date.now();
+  saveCache();
+}
+
+// Al volver a la app: si la conexión en vivo sigue sana no se toca; si no, se reconecta
+// de inmediato y se recarga en paralelo la conversación abierta.
 export function onAppForeground() {
   if (!api) return;
+  const away = backgroundAt ? Date.now() - backgroundAt : 0;
+  backgroundAt = 0;
+  if (stream?.healthy() && away < 20000) {
+    if (state.sessionId && away > 3000) loadMessages(state.sessionId, true);
+    return;
+  }
   stream?.restart();
+  if (state.sessionId) loadMessages(state.sessionId, true);
+  refreshSessions();
 }
 
 export async function refreshSessions() {
@@ -243,6 +317,7 @@ export async function refreshSessions() {
     const sessions: Record<string, Session> = {};
     for (const s of list) if (s?.id && !s.parentID && !s.time?.archived) sessions[s.id] = s;
     set({ sessions, sessionsLoaded: true });
+    saveCache();
     if (api instanceof ApiV2) {
       api
         .busySessions()
@@ -344,7 +419,7 @@ export function selectSession(id: string) {
   if (s?.model) set({ model: { providerID: s.model.providerID, modelID: s.model.id, variant: s.model.variant && s.model.variant !== "default" ? s.model.variant : undefined } });
   set({ sessionId: id });
   updatePrefs({ lastSession: id });
-  loadMessages(id);
+  loadMessages(id, !!state.messages[id]);
 }
 
 export async function loadMessages(id: string, force = false) {
@@ -354,8 +429,9 @@ export async function loadMessages(id: string, force = false) {
   if (state.messages[id] && !force) return;
   set((st) => ({ loadingMessages: { ...st.loadingMessages, [id]: true } }));
   try {
-    const msgs = await api.messages(s.directory, id);
-    set((st) => ({ messages: { ...st.messages, [id]: msgs } }));
+    const msgs = await withRetry(() => api!.messages(s.directory, id), 3);
+    set((st) => ({ messages: { ...st.messages, [id]: confirmPending(id, msgs) } }));
+    saveCache();
   } catch (e) {
     showToast(errMsg(e));
   } finally {
@@ -399,20 +475,83 @@ export async function send(text: string) {
     return;
   }
   let id = state.sessionId;
+  let localId: string | undefined;
   try {
-    id = await ensureSession(directory);
+    id = await withRetry(() => ensureSession(directory));
     const sid = id;
+    // Enviar un mensaje confirma un "revertir" pendiente: los mensajes deshechos se quitan ya.
+    dropReverted(sid);
+    localId = addPending(sid, text);
     set((st) => ({ status: { ...st.status, [sid]: "busy" }, errors: { ...st.errors, [sid]: undefined } }));
-    const changed = await api.prompt(sessionOf(sid, directory), { text, model: state.model, agent: state.agent });
-    // Enviar un mensaje confirma un "revertir" pendiente.
+    const changed = await withRetry(() => api!.prompt(sessionOf(sid, directory), { text, model: state.model, agent: state.agent }));
     applyChanged(sid, { ...(changed || {}), revert: null });
   } catch (e) {
     if (id) {
       const sid = id;
+      if (localId) removePending(sid, localId);
       set((st) => ({ status: { ...st.status, [sid]: "idle" }, errors: { ...st.errors, [sid]: errMsg(e) } }));
     } else showToast(errMsg(e));
     throw e;
   }
+}
+
+// Al volver a la app, la red (NetBird/Tailscale) puede tardar un par de segundos en
+// despertar: reintentamos los errores de conexión en vez de fallar al primer intento.
+async function withRetry<T>(fn: () => Promise<T>, tries = 4): Promise<T> {
+  let last: unknown;
+  for (let i = 0; i < tries; i++) {
+    try {
+      return await fn();
+    } catch (e: any) {
+      last = e;
+      if (e?.status !== 0) throw e; // solo errores de red, no de opencode
+      await new Promise((r) => setTimeout(r, 700 * (i + 1)));
+    }
+  }
+  throw last;
+}
+
+function dropReverted(sid: string) {
+  const rev = state.sessions[sid]?.revert?.messageID;
+  if (!rev) return;
+  set((st) => {
+    const msgs = st.messages[sid];
+    const i = msgs ? msgs.findIndex((m) => m.info.id === rev) : -1;
+    return {
+      messages: i >= 0 ? { ...st.messages, [sid]: msgs!.slice(0, i) } : st.messages,
+      sessions: st.sessions[sid] ? { ...st.sessions, [sid]: { ...st.sessions[sid], revert: null } } : st.sessions,
+    };
+  });
+}
+
+// Burbuja inmediata de tu mensaje, mientras opencode lo recibe.
+const pending: Record<string, { id: string; text: string }[]> = {};
+function addPending(sid: string, text: string) {
+  const id = "local-" + Date.now();
+  (pending[sid] ??= []).push({ id, text });
+  set((st) => ({ messages: { ...st.messages, [sid]: [...(st.messages[sid] ?? []), pendingMessage(sid, id, text)] } }));
+  return id;
+}
+function pendingMessage(sid: string, id: string, text: string): Message {
+  return {
+    info: { id, sessionID: sid, role: "user", time: { created: Date.now() } },
+    parts: [{ id: id + ":text", messageID: id, sessionID: sid, type: "text", text }],
+  };
+}
+function removePending(sid: string, id: string) {
+  pending[sid] = (pending[sid] ?? []).filter((p) => p.id !== id);
+  set((st) => ({ messages: { ...st.messages, [sid]: (st.messages[sid] ?? []).filter((m) => m.info.id !== id) } }));
+}
+// Cuando opencode confirma un mensaje tuyo, se quita la burbuja provisional equivalente.
+function confirmPending(sid: string, list: Message[]): Message[] {
+  const pend = pending[sid];
+  if (!pend?.length) return list;
+  const serverTexts = list.filter((m) => m.info.role === "user" && !m.info.id.startsWith("local-")).map((m) => messageText(m));
+  const still = pend.filter((p) => !serverTexts.includes(p.text.trim()));
+  pending[sid] = still;
+  const kept = list.filter((m) => !m.info.id.startsWith("local-") || still.some((p) => p.id === m.info.id));
+  for (const p of still) if (!kept.some((m) => m.info.id === p.id)) kept.push(pendingMessage(sid, p.id, p.text));
+  return kept;
 }
 
 async function ensureSession(directory: string) {
@@ -472,6 +611,19 @@ export async function compactSession() {
   } catch (e) {
     set((st) => ({ status: { ...st.status, [sid]: "idle" }, errors: { ...st.errors, [sid]: errMsg(e) } }));
   }
+}
+
+// Citas que van a la caja de texto (desde el menú de selección o el botón Citar).
+const quoteListeners = new Set<(text: string) => void>();
+export function onQuote(cb: (text: string) => void) {
+  quoteListeners.add(cb);
+  return () => {
+    quoteListeners.delete(cb);
+  };
+}
+export function requestQuote(text: string) {
+  if (!text.trim()) return;
+  quoteListeners.forEach((cb) => cb(text));
 }
 
 export function messageText(m?: Message) {
@@ -744,6 +896,15 @@ function handleEvent(e: AppEvent) {
       return;
     case "message.part.updated": {
       const part: Part = p.part;
+      if (part?.type === "text" && pending[part.sessionID]?.length && state.messages[part.sessionID]) {
+        const msgs = state.messages[part.sessionID];
+        const owner = msgs.find((m) => m.info.id === part.messageID);
+        if (owner?.info.role === "user" || part.messageID?.startsWith("msg_")) {
+          const pend = pending[part.sessionID];
+          const hit = pend.find((x) => x.text.trim() === (part.text ?? "").trim());
+          if (hit && owner?.info.role === "user") removePending(part.sessionID, hit.id);
+        }
+      }
       upsertMessage(part.sessionID, (msgs) => withPart(msgs, part.messageID, part.sessionID, part.id, () => part));
       return;
     }

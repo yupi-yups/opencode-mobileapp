@@ -15,14 +15,15 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { CdSheet, HistoryPanel, MessageActions, RevertBanner, RightEdgeSwipe } from "../components/ChatExtras";
+import { addQuoteListener } from "../../modules/selectable-text";
+import { CdSheet, HistoryPanel, MessageActions, plainText, quote, RevertBanner, RightEdgeSwipe } from "../components/ChatExtras";
 import { DrawerContent } from "../components/Drawer";
 import { MessageItem } from "../components/MessageItem";
 import { ContextBadge, ContextSheet, handleSlash, SlashMenu } from "../components/Commands";
 import { ModelPicker, modelName, variantLabel } from "../components/ModelPicker";
 import { baseName, displayTitle, ProjectSheet } from "../components/ProjectSheet";
 import { PermissionCard, QuestionCard } from "../components/Prompts";
-import { abort, newChat, send, useStore } from "../store";
+import { abort, newChat, onQuote, send, useStore } from "../store";
 import { C, R } from "../theme";
 import type { Message } from "../types";
 import { SettingsSheet } from "./SettingsSheet";
@@ -92,6 +93,21 @@ export function ChatScreen() {
   const [cdOpen, setCdOpen] = useState(false);
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const listRef = useRef<FlatList<Message>>(null);
+  const inputRef = useRef<any>(null);
+  const appendQuote = (q: string) => {
+    setText((t) => (t.trim() ? t.replace(/\s*$/, "\n\n") : "") + q);
+    setTimeout(() => inputRef.current?.focus(), 50);
+  };
+
+  // "Citar" desde el menú de selección de Android o desde el botón bajo cada respuesta.
+  useEffect(() => {
+    const a = addQuoteListener((t) => appendQuote(quote(t)));
+    const b = onQuote((t) => appendQuote(quote(plainText(t))));
+    return () => {
+      a.remove();
+      b();
+    };
+  }, []);
   const anim = useRef(new Animated.Value(0)).current;
 
   const busy = status === "busy" || status === "retry";
@@ -243,6 +259,7 @@ export function ChatScreen() {
           <SlashMenu text={text} handlers={slashHandlers} onPick={(fill) => setText(fill ?? "")} />
           <View style={s.composer}>
             <TextInput
+              ref={inputRef}
               testID="input"
               value={text}
               onChangeText={setText}
@@ -317,7 +334,7 @@ export function ChatScreen() {
         msg={actionMsg}
         onClose={() => setActionMsg(null)}
         setComposer={setText}
-        appendComposer={(q) => setText((t) => (t.trim() ? t.replace(/\s*$/, "\n\n") : "") + q)}
+        appendComposer={appendQuote}
       />
       <CdSheet visible={cdOpen} onClose={() => setCdOpen(false)} />
       <ModelPicker visible={models} onClose={() => setModels(false)} />

@@ -1,11 +1,13 @@
 import { Ionicons } from "@expo/vector-icons";
 import * as Sharing from "expo-sharing";
 import React, { memo, useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Image, Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { isRemote, resolveHome } from "../images";
 import { getApi, getState, showToast } from "../store";
 import { C, R } from "../theme";
+import { ZoomableImage } from "./ZoomableImage";
 
 const fileName = (p: string) => decodeURIComponent(p.split(/[/?#]/).filter(Boolean).pop() ?? p);
 
@@ -113,12 +115,12 @@ export const ImageAttachments = memo(function ImageAttachments({ paths, keyId, b
 
 function ImageViewer({ image, onClose }: { image: { uri: string; path: string } | null; onClose: () => void }) {
   const insets = useSafeAreaInsets();
-  const [zoom, setZoom] = useState(false);
-  useEffect(() => setZoom(false), [image]);
+  const [chrome, setChrome] = useState(true);
+  useEffect(() => setChrome(true), [image]);
   const share = async () => {
     if (!image) return;
     try {
-      if (isRemote(image.uri)) return showToast("Mantén presionado el enlace para abrirlo en el navegador.");
+      if (isRemote(image.uri)) return showToast("Es un enlace web: ábrelo en el navegador para guardarlo.");
       if (!(await Sharing.isAvailableAsync())) return showToast("Compartir no está disponible en este teléfono.");
       await Sharing.shareAsync(image.uri, { dialogTitle: fileName(image.path) });
     } catch (e: any) {
@@ -127,42 +129,27 @@ function ImageViewer({ image, onClose }: { image: { uri: string; path: string } 
   };
   return (
     <Modal visible={!!image} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
-      <View style={s.viewer}>
-        {image && (
-          <ScrollView
-            style={{ flex: 1 }}
-            contentContainerStyle={zoom ? undefined : { flex: 1 }}
-            horizontal={false}
-            maximumZoomScale={4}
-            minimumZoomScale={1}
-            centerContent
-          >
-            <ScrollView horizontal contentContainerStyle={zoom ? undefined : { flex: 1 }} scrollEnabled={zoom}>
-              <Pressable onPress={() => setZoom((z) => !z)} style={zoom ? undefined : { flex: 1 }}>
-                <Image
-                  source={{ uri: image.uri }}
-                  resizeMode="contain"
-                  style={zoom ? { width: 1600, height: 1600 } : s.full}
-                />
-              </Pressable>
-            </ScrollView>
-          </ScrollView>
+      <GestureHandlerRootView style={s.viewer}>
+        {image && <ZoomableImage uri={image.uri} onClose={onClose} onTap={() => setChrome((c) => !c)} />}
+        {chrome && (
+          <View style={[s.viewerBar, { paddingTop: insets.top + 8 }]}>
+            <Pressable onPress={onClose} hitSlop={12} style={s.viewerBtn}>
+              <Ionicons name="close" size={24} color="#fff" />
+            </Pressable>
+            <Text style={s.viewerTitle} numberOfLines={1}>
+              {image ? fileName(image.path) : ""}
+            </Text>
+            <Pressable onPress={share} hitSlop={12} style={s.viewerBtn}>
+              <Ionicons name="share-outline" size={22} color="#fff" />
+            </Pressable>
+          </View>
         )}
-        <View style={[s.viewerBar, { paddingTop: insets.top + 8 }]}>
-          <Pressable onPress={onClose} hitSlop={12} style={s.viewerBtn}>
-            <Ionicons name="close" size={24} color="#fff" />
-          </Pressable>
-          <Text style={s.viewerTitle} numberOfLines={1}>
-            {image ? fileName(image.path) : ""}
+        {chrome && (
+          <Text style={[s.viewerHint, { paddingBottom: insets.bottom + 12 }]} pointerEvents="none">
+            Pellizca para zoom · doble toque para acercar · desliza hacia abajo para cerrar
           </Text>
-          <Pressable onPress={share} hitSlop={12} style={s.viewerBtn}>
-            <Ionicons name="share-outline" size={22} color="#fff" />
-          </Pressable>
-        </View>
-        <Text style={[s.viewerHint, { paddingBottom: insets.bottom + 12 }]}>
-          {zoom ? "Toca para ajustar a la pantalla" : "Toca la imagen para verla en tamaño grande"}
-        </Text>
-      </View>
+        )}
+      </GestureHandlerRootView>
     </Modal>
   );
 }
@@ -191,7 +178,6 @@ const s = StyleSheet.create({
   errRow: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 9, borderRadius: R.md, borderWidth: 1, borderColor: C.border },
   errTxt: { color: C.faint, fontSize: 12, flex: 1 },
   viewer: { flex: 1, backgroundColor: "#000" },
-  full: { flex: 1, width: "100%", height: "100%" },
   viewerBar: { position: "absolute", top: 0, left: 0, right: 0, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingBottom: 10, backgroundColor: "rgba(0,0,0,0.5)" },
   viewerBtn: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
   viewerTitle: { color: "#fff", fontSize: 15, fontWeight: "600", flex: 1, textAlign: "center" },

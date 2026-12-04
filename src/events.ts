@@ -55,7 +55,10 @@ export class EventStream {
       timeout: 0,
     });
     this.es = es;
-    es.addEventListener("open", () => this.onStatus(true));
+    es.addEventListener("open", () => {
+      this.failures = 0;
+      this.onStatus(true);
+    });
     es.addEventListener("message", (ev: any) => {
       this.lastMessage = Date.now();
       if (!ev?.data) return;
@@ -71,12 +74,25 @@ export class EventStream {
     });
     es.addEventListener("error", () => {
       this.onStatus(false);
-      this.scheduleReconnect(3000);
+      this.scheduleReconnect(this.nextDelay());
     });
     es.addEventListener("close", () => {
       this.onStatus(false);
-      this.scheduleReconnect(3000);
+      this.scheduleReconnect(this.nextDelay());
     });
+  }
+
+  private failures = 0;
+  // Reintentos rápidos al principio (0,4 s, 0,8 s, 1,6 s…) hasta un máximo de 5 s.
+  private nextDelay() {
+    const d = Math.min(5000, 400 * 2 ** this.failures);
+    this.failures++;
+    return d;
+  }
+
+  // La conexión en vivo está abierta y recibió algo hace poco.
+  healthy() {
+    return !!this.es && !this.retryTimer && Date.now() - this.lastMessage < 40000;
   }
 
   private scheduleReconnect(delay: number) {

@@ -110,4 +110,32 @@ tap btn-send
 sleep 15
 check 05-mensaje
 
+echo "$(date +%T) == Paso 6: marcar texto de la respuesta y citarlo"
+xy=$(find_el "~Puedo mostrar")
+if [ -z "$xy" ]; then
+  echo "RESULTADO 06-citar: FALLO (no se encontró la respuesta)"
+else
+  set -- $xy
+  # Mantener presionado sobre la primera línea de la respuesta para seleccionar una palabra.
+  A shell input swipe "$1" "$2" "$1" "$2" 1200
+  sleep 2
+  shot 06a-seleccion
+  dump
+  if [ -n "$(python3 pruebas/buscar.py "$OUT/ui.xml" Citar)" ]; then
+    echo "  menú con Citar: sí"
+    [ -n "$(python3 pruebas/buscar.py "$OUT/ui.xml" Copy)$(python3 pruebas/buscar.py "$OUT/ui.xml" Copiar)" ] && echo "  menú con Copiar: sí"
+    tap Citar
+    sleep 2
+    shot 06b-citado
+    dump
+    val=$(python3 pruebas/buscar.py "$OUT/ui.xml" "=input")
+    echo "  caja de texto: $val"
+    case "$val" in ">"*) echo "RESULTADO 06-citar: OK" ;; *) echo "RESULTADO 06-citar: FALLO (la cita no llegó a la caja)" ;; esac
+  else
+    echo "RESULTADO 06-citar: FALLO (no apareció Citar en el menú de selección)"
+    grep -o 'text="[^"]*"' "$OUT/ui.xml" | head -30
+  fi
+fi
+alive || echo "RESULTADO 06-vivo: SE CERRO"
+
 finish
