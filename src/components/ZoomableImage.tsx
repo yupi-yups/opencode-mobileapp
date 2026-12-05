@@ -10,7 +10,7 @@ const SPRING = { damping: 20, stiffness: 220, mass: 0.6 };
 // Imagen con zoom de dos dedos, arrastre libre (también en diagonal), doble toque para
 // acercar o volver, y deslizar hacia abajo para cerrar cuando no hay zoom.
 export function ZoomableImage({ uri, onClose, onTap }: { uri: string; onClose: () => void; onTap?: () => void }) {
-  const [size, setSize] = useState({ w: 1, h: 1 });
+  const [size, setSize] = useState({ w: 0, h: 0 });
   const W = useSharedValue(1);
   const H = useSharedValue(1);
   const scale = useSharedValue(1);
@@ -129,7 +129,12 @@ export function ZoomableImage({ uri, onClose, onTap }: { uri: string; onClose: (
     >
       <GestureDetector gesture={gesture}>
         <Animated.View style={[StyleSheet.absoluteFill, style]}>
-          <Image source={{ uri }} resizeMode="contain" style={{ width: size.w, height: size.h }} />
+          {/* Se dibuja solo cuando ya se conoce el tamaño de la pantalla: si Android la
+              decodifica antes (a 1×1 píxel) queda borrosa. "none" = resolución completa,
+              para que siga nítida al hacer zoom. */}
+          {size.w > 1 && (
+            <Image source={{ uri }} resizeMode="contain" resizeMethod="none" style={{ width: size.w, height: size.h }} />
+          )}
         </Animated.View>
       </GestureDetector>
     </View>
