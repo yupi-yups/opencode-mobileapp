@@ -22,7 +22,37 @@ type Block =
   | { k: "code"; lang: string; text: string }
   | { k: "ul" | "ol"; items: { text: string; n?: string }[] }
   | { k: "quote"; text: string }
-  | { k: "hr" };
+  | { k: "hr" }
+  | { k: "table"; header: string[]; align: Align[]; rows: string[][] };
+
+type Align = "left" | "center" | "right";
+
+// Separa una fila "| a | b |" en celdas (respeta \| y el código entre comillas invertidas).
+function splitRow(line: string): string[] {
+  let t = line.trim();
+  if (t.startsWith("|")) t = t.slice(1);
+  if (t.endsWith("|") && !t.endsWith("\\|")) t = t.slice(0, -1);
+  const cells: string[] = [];
+  let cur = "";
+  let code = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (c === "\\" && t[i + 1] === "|") {
+      cur += "|";
+      i++;
+    } else if (c === "`") {
+      code = !code;
+      cur += c;
+    } else if (c === "|" && !code) {
+      cells.push(cur.trim());
+      cur = "";
+    } else cur += c;
+  }
+  cells.push(cur.trim());
+  return cells;
+}
+
+const SEP_RE = /^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?\s*$/;
 
 function parse(src: string): Block[] {
   const lines = src.replace(/\r\n/g, "\n").split("\n");
@@ -43,6 +73,22 @@ function parse(src: string): Block[] {
         code.push(lines[i++]);
       out.push({ k: "code", lang: fence[2] || "", text: code.join("\n") });
       continue;
+    }
+    // Tabla: una fila con "|" seguida de la fila separadora |---|---|
+    if (line.includes("|") && i + 1 < lines.length && SEP_RE.test(lines[i + 1]) && lines[i + 1].includes("-")) {
+      const header = splitRow(line);
+      const align: Align[] = splitRow(lines[i + 1]).map((c) =>
+        c.startsWith(":") && c.endsWith(":") ? "center" : c.endsWith(":") ? "right" : "left",
+      );
+      if (header.length >= 1 && align.length >= 1) {
+        flush();
+        const rows: string[][] = [];
+        i += 2;
+        while (i < lines.length && lines[i].includes("|") && lines[i].trim()) rows.push(splitRow(lines[i++]));
+        i--;
+        out.push({ k: "table", header, align, rows });
+        continue;
+      }
     }
     const h = line.match(/^(#{1,6})\s+(.*)$/);
     if (h) {
@@ -250,6 +296,56 @@ function SelectableRun({ blocks, id }: { blocks: Block[]; id: string }) {
   );
 }
 
+// Ancho de cada columna según su contenido más largo (dentro de un mínimo y un máximo).
+function colWidths(b: Extract<Block, { k: "table" }>) {
+  const n = Math.max(b.header.length, ...b.rows.map((r) => r.length));
+  const plain = (t: string) => t.replace(/\*\*|__|`/g, "");
+  return Array.from({ length: n }, (_, c) => {
+    const longest = Math.max(plain(b.header[c] ?? "").length * 1.1, ...b.rows.map((r) => plain(r[c] ?? "").length));
+    return Math.max(64, Math.min(200, Math.round(longest * 7.6 + 22)));
+  });
+}
+
+function Table({ block }: { block: Extract<Block, { k: "table" }> }) {
+  const widths = colWidths(block);
+  const [box, setBox] = useState(0);
+  const [content, setContent] = useState(0);
+  const [scrolled, setScrolled] = useState(false);
+  const overflow = content > box + 4 && box > 0;
+  const cell = (text: string, c: number, header: boolean, last: boolean) => (
+    <View key={c} style={[s.td, { width: widths[c] }, last && { borderRightWidth: 0 }]}>
+      <Text selectable style={[s.tdTxt, header && s.thTxt, { textAlign: block.align[c] ?? "left" }]}>
+        <Inline text={text} />
+      </Text>
+    </View>
+  );
+  return (
+    <View style={s.tableOuter}>
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator
+      nestedScrollEnabled
+      style={s.tableWrap}
+      contentContainerStyle={{ flexGrow: 0 }}
+      onLayout={(e) => setBox(e.nativeEvent.layout.width)}
+      onContentSizeChange={(w) => setContent(w)}
+      onScroll={(e) => !scrolled && e.nativeEvent.contentOffset.x > 20 && setScrolled(true)}
+      scrollEventThrottle={64}
+    >
+      <View style={s.table}>
+        <View style={[s.tr, s.thead]}>{widths.map((_, c) => cell(block.header[c] ?? "", c, true, c === widths.length - 1))}</View>
+        {block.rows.map((r, ri) => (
+          <View key={ri} style={[s.tr, ri % 2 === 1 && s.trAlt, ri === block.rows.length - 1 && { borderBottomWidth: 0 }]}>
+            {widths.map((_, c) => cell(r[c] ?? "", c, false, c === widths.length - 1))}
+          </View>
+        ))}
+      </View>
+    </ScrollView>
+      {overflow && !scrolled && <Text style={s.tableHint}>Desliza para ver más →</Text>}
+    </View>
+  );
+}
+
 export const Markdown = memo(function Markdown({ text }: { text: string; onLongPress?: () => void }) {
   const blocks = parse(text);
   const out: React.ReactNode[] = [];
@@ -262,6 +358,9 @@ export const Markdown = memo(function Markdown({ text }: { text: string; onLongP
     if (b.k === "code") {
       flush(i);
       out.push(<CodeBlock key={"c" + i} lang={b.lang} text={b.text} />);
+    } else if (b.k === "table") {
+      flush(i);
+      out.push(<Table key={"t" + i} block={b} />);
     } else run.push(b);
   });
   flush(blocks.length);
@@ -269,6 +368,16 @@ export const Markdown = memo(function Markdown({ text }: { text: string; onLongP
 });
 
 const s = StyleSheet.create({
+  tableOuter: { marginBottom: 12 },
+  tableWrap: { alignSelf: "flex-start", maxWidth: "100%" },
+  tableHint: { color: C.faint, fontSize: 12, marginTop: 4, textAlign: "right" },
+  table: { borderWidth: 1, borderColor: C.border, borderRadius: R.md, overflow: "hidden" },
+  tr: { flexDirection: "row", borderBottomWidth: 1, borderBottomColor: C.border },
+  thead: { backgroundColor: C.elevated },
+  trAlt: { backgroundColor: "rgba(255,255,255,0.025)" },
+  td: { paddingHorizontal: 10, paddingVertical: 8, borderRightWidth: 1, borderRightColor: C.border, justifyContent: "center" },
+  tdTxt: { color: C.textSoft, fontSize: 14, lineHeight: 20 },
+  thTxt: { color: C.text, fontWeight: "700" },
   p: { color: C.text, fontSize: 16, lineHeight: 24, marginBottom: 10 },
   h: { fontWeight: "700", color: C.text },
   h1: { fontSize: 22, lineHeight: 30 },
