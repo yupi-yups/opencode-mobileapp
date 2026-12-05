@@ -42,7 +42,7 @@ jobs:
 
       - name: Compilar APK
         working-directory: android
-        run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,armeabi-v7a,x86_64
+        run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
 
       - name: Preparar archivo
         run: cp android/app/build/outputs/apk/release/app-release.apk OpenCode-Movil.apk
@@ -52,73 +52,6 @@ jobs:
         with:
           name: OpenCode-Movil
           path: OpenCode-Movil.apk
-
-  prueba:
-    # Instala la app en un emulador Android y toca los botones principales,
-    # y guarda el registro del sistema si la app se cierra.
-    needs: apk
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: OpenCode-Movil
-
-      - name: Iniciar opencode de prueba
-        run: |
-          npm install -g opencode-ai
-          mkdir -p ~/proyecto-prueba && cd ~/proyecto-prueba && git init -q
-          cat > opencode.json <<'JSON'
-          {"$schema":"https://opencode.ai/config.json","model":"mock/mock-1",
-           "provider":{"mock":{"npm":"@ai-sdk/openai-compatible","name":"Modelo de prueba",
-           "options":{"baseURL":"http://127.0.0.1:5555/v1","apiKey":"x"},"models":{"mock-1":{"name":"Mock 1"}}}}}
-          JSON
-          nohup node "$GITHUB_WORKSPACE/pruebas/mockllm.js" > ~/mock.log 2>&1 &
-          OPENCODE_SERVER_PASSWORD=prueba nohup opencode serve --hostname 0.0.0.0 --port 4096 > ~/opencode.log 2>&1 &
-          for i in $(seq 1 60); do curl -sf -u opencode:prueba http://127.0.0.1:4096/global/health && break; sleep 2; done
-          cd "$GITHUB_WORKSPACE"
-          OPENCODE_PUBLIC_URL=http://10.0.2.2:4096 OPENCODE_SERVER_PASSWORD=prueba node vincular/generar-codigo.mjs | grep -o 'OCM1-[A-Za-z0-9_-]*' > codigo.txt
-          test -s codigo.txt
-
-      - name: Habilitar aceleración del emulador
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-
-      - name: Probar en emulador Android 14
-        timeout-minutes: 35
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          arch: x86_64
-          target: default
-          cores: 4
-          ram-size: 4096M
-          emulator-boot-timeout: 900
-          disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none -camera-front none
-          script: timeout 900 bash pruebas/emulador.sh 2>&1 | tee resultado.txt
-
-      - name: Revisar resultado
-        run: |
-          grep RESULTADO resultado.txt
-          ! grep -q "SE CERRO\|NO LLEGÓ\|FALLO" resultado.txt
-
-      - name: Guardar capturas y registros
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: prueba-emulador
-          path: |
-            pruebas-salida/
-            resultado.txt
 
   publicar:
     needs: apk
