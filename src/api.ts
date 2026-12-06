@@ -60,6 +60,11 @@ export interface OpencodeApi {
   move(session: Session, directory: string): Promise<unknown>;
   // Descarga un archivo de imagen del computador a la caché del teléfono y devuelve su uri local.
   fetchImage(path: string, key: string, baseDir?: string): Promise<string>;
+  // /reload: vuelve a leer la configuración (modelos, agentes, MCP, comandos).
+  reloadConfig(directory: string): Promise<unknown>;
+  // /restart: reinicia el servicio de opencode. Devuelve el identificador del proceso actual.
+  restartServer(directory: string): Promise<number | undefined>;
+  serverPid(): Promise<number | undefined>;
 }
 
 export abstract class BaseApi {
@@ -205,6 +210,15 @@ export class Api extends BaseApi implements OpencodeApi {
     if (!r?.content || r.type !== "binary") throw new ApiError("No es una imagen o no existe.", 404);
     await f.write(r.content, { encoding: "base64" });
     return f.uri;
+  }
+  reloadConfig(directory: string) {
+    return this.req("POST", "/instance/dispose", { query: { directory } });
+  }
+  async restartServer(): Promise<number | undefined> {
+    throw new Error("Reiniciar desde la app requiere opencode v2 (opencode service).");
+  }
+  async serverPid() {
+    return undefined;
   }
   async move(_session: Session, _directory: string): Promise<unknown> {
     throw new Error("Cambiar de carpeta sin cambiar de conversación requiere opencode v2.");

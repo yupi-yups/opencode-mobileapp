@@ -160,6 +160,23 @@ function toQuestion(f: any): QuestionRequest {
   };
 }
 
+// Busca el programa del servidor de opencode subiendo por los procesos (el comando corre
+// dentro de un ayudante "opencode-pty"), y lanza "service restart" en un proceso aparte.
+const RESTART_SCRIPT = String.raw`OC=""; p=$PPID
+while [ -z "$OC" ] && [ -n "$p" ] && [ "$p" -gt 1 ]; do
+  if tr "\0" " " < /proc/$p/cmdline 2>/dev/null | grep -q " serve"; then
+    exe=$(readlink -f /proc/$p/exe)
+    case "$(basename "$exe")" in
+      node|nodejs|bun) OC=$(tr "\0" "\n" < /proc/$p/cmdline | sed -n 2p) ;;
+      *) OC="$exe" ;;
+    esac
+  fi
+  p=$(awk '{print $4}' /proc/$p/stat 2>/dev/null)
+done
+[ -n "$OC" ] || OC=$(command -v opencode)
+echo "usando: $OC" > /tmp/opencode-restart.log
+setsid nohup sh -c "sleep 1; '$OC' service restart" >> /tmp/opencode-restart.log 2>&1 < /dev/null &`;
+
 export class ApiV2 extends BaseApi implements OpencodeApi {
   readonly version = 2 as const;
   readonly eventPath = "/api/event";
@@ -269,6 +286,21 @@ export class ApiV2 extends BaseApi implements OpencodeApi {
       } catch {}
       throw new ApiError(/404/.test(String(e?.message)) ? "La imagen no existe en el computador." : "No se pudo descargar la imagen.", 404);
     }
+  }
+  reloadConfig(directory: string) {
+    return this.req("POST", "/api/location/reload", { query: loc(directory), timeout: 60000 });
+  }
+  async serverPid() {
+    const r = await this.req<any>("GET", "/api/info", { timeout: 4000 });
+    return typeof r?.pid === "number" ? r.pid : undefined;
+  }
+  // Igual que /restart en la terminal ("opencode service restart"), pero lanzado desde el
+  // propio servidor en un proceso aparte, para que siga vivo mientras el servicio se detiene.
+  async restartServer(directory: string) {
+    const pid = await this.serverPid().catch(() => undefined);
+    const command = RESTART_SCRIPT;
+    await this.req("POST", "/api/shell", { query: loc(directory), body: { command, cwd: directory, timeout: 10000 } });
+    return pid;
   }
   move(session: Session, directory: string) {
     return this.req("POST", `/api/session/${session.id}/move`, { body: { directory } });

@@ -2,6 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Animated,
   BackHandler,
   Dimensions,
@@ -23,7 +24,7 @@ import { ContextBadge, ContextSheet, handleSlash, SlashMenu } from "../component
 import { ModelPicker, modelName, variantLabel } from "../components/ModelPicker";
 import { baseName, displayTitle, ProjectSheet } from "../components/ProjectSheet";
 import { PermissionCard, QuestionCard } from "../components/Prompts";
-import { abort, newChat, onQuote, send, useStore } from "../store";
+import { abort, newChat, onQuote, restartOpencode, send, useStore } from "../store";
 import { C, R } from "../theme";
 import type { Message } from "../types";
 import { SettingsSheet } from "./SettingsSheet";
@@ -81,6 +82,7 @@ export function ChatScreen() {
   const allPerms = useStore((s) => s.permissions);
   const allQs = useStore((s) => s.questions);
   const toast = useStore((s) => s.toast);
+  const restarting = useStore((s) => !!s.restarting);
 
   const [text, setText] = useState("");
   const [drawer, setDrawer] = useState(false);
@@ -153,7 +155,20 @@ export function ChatScreen() {
     return () => sub.remove();
   }, [drawer, historyOpen]);
 
-  const slashHandlers = { openModels: () => setModels(true), openContext: () => setContextOpen(true), openCd: () => setCdOpen(true) };
+  const slashHandlers = {
+    openModels: () => setModels(true),
+    openContext: () => setContextOpen(true),
+    openCd: () => setCdOpen(true),
+    confirmRestart: () =>
+      Alert.alert(
+        "Reiniciar opencode",
+        "Se reiniciará el servicio en el computador. Lo que opencode esté haciendo ahora se detendrá. La app se reconecta sola en unos segundos.",
+        [
+          { text: "Cancelar", style: "cancel" },
+          { text: "Reiniciar", style: "destructive", onPress: () => restartOpencode() },
+        ],
+      ),
+  };
 
   const submit = async () => {
     const t = text.trim();
@@ -255,6 +270,12 @@ export function ChatScreen() {
         )}
 
         <View style={[s.composerWrap, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+          {restarting && (
+            <View style={s.restartBanner}>
+              <ActivityIndicator size="small" color={C.accent} />
+              <Text style={s.restartTxt}>Reiniciando opencode… la app se reconectará sola</Text>
+            </View>
+          )}
           {hiddenCount > 0 && <RevertBanner hidden={hiddenCount} />}
           <SlashMenu text={text} handlers={slashHandlers} onPick={(fill) => setText(fill ?? "")} />
           <View style={s.composer}>
@@ -371,6 +392,8 @@ const s = StyleSheet.create({
   typingDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: C.textSoft },
   errorBox: { flexDirection: "row", gap: 8, backgroundColor: C.dangerSoft, borderRadius: R.md, padding: 12, marginBottom: 10, alignItems: "flex-start" },
   errorTxt: { color: C.danger, fontSize: 14, flex: 1, lineHeight: 20 },
+  restartBanner: { flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: C.accentSoft, borderRadius: R.md, paddingHorizontal: 12, paddingVertical: 10, marginBottom: 8 },
+  restartTxt: { color: C.textSoft, fontSize: 13, flex: 1 },
   composerWrap: { paddingHorizontal: 12, paddingTop: 6, backgroundColor: C.bg },
   composer: { backgroundColor: C.input, borderRadius: R.xl, borderWidth: 1, borderColor: C.border, paddingTop: 6, paddingHorizontal: 6, paddingBottom: 6 },
   input: { color: C.text, fontSize: 16, lineHeight: 22, maxHeight: 160, minHeight: 40, paddingHorizontal: 10, paddingTop: 8, paddingBottom: 6 },

@@ -38,6 +38,7 @@ export type State = {
   directory?: string;
   sessionId?: string;
   toast?: string;
+  restarting?: boolean;
 };
 
 let state: State = {
@@ -722,6 +723,50 @@ export async function changeDirectory(directory: string) {
     loadMeta(directory);
     showToast(`Carpeta cambiada a ${directory}`);
   } catch (e) {
+    showToast(errMsg(e));
+  }
+}
+
+// /reload: recarga la configuración de opencode y actualiza modelos, agentes y comandos.
+export async function reloadConfig() {
+  if (!api) return;
+  const dir = state.directory ?? state.home ?? "/";
+  showToast("Recargando configuración…");
+  try {
+    await api.reloadConfig(dir);
+    await loadMeta(dir);
+    loadPending(dir);
+    showToast("Configuración recargada");
+  } catch (e) {
+    showToast(errMsg(e));
+  }
+}
+
+// /restart: reinicia el servicio y espera a que vuelva para reconectar.
+export async function restartOpencode() {
+  if (!api || state.restarting) return;
+  const a = api;
+  const dir = state.directory ?? state.home ?? "/";
+  set({ restarting: true });
+  try {
+    const before = await a.restartServer(dir);
+    const start = Date.now();
+    let wentDown = false;
+    while (Date.now() - start < 90000) {
+      await new Promise((r) => setTimeout(r, 1000));
+      const pid = await a.serverPid().catch(() => null);
+      if (pid === null) wentDown = true;
+      else if ((before !== undefined && pid !== undefined && pid !== before) || (wentDown && pid !== null)) {
+        stream?.restart();
+        set({ restarting: false, status: {} });
+        await resync();
+        showToast("opencode reiniciado");
+        return;
+      }
+    }
+    throw new Error("opencode no volvió a responder. Revisa el computador (journal o /tmp/opencode-restart.log).");
+  } catch (e) {
+    set({ restarting: false });
     showToast(errMsg(e));
   }
 }
