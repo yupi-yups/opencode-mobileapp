@@ -1,6 +1,16 @@
 package io.github.beppe2880.opencodemobile.feature.chat
 
+import android.Manifest
 import android.content.ContentResolver
+import android.content.pm.PackageManager
+import android.widget.Toast
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import java.io.File
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
@@ -44,10 +54,63 @@ internal actual fun rememberAttachmentPicker(onRead: (AttachmentReadResult) -> U
         readAttachments,
     )
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), readAttachments)
+    // The photo the camera app is writing; saved so it survives the activity being recreated.
+    var cameraFile by rememberSaveable { mutableStateOf<String?>(null) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+        val path = cameraFile ?: return@rememberLauncherForActivityResult
+        cameraFile = null
+        val file = File(path)
+        if (!taken || !file.exists() || file.length() == 0L) {
+            file.delete()
+            return@rememberLauncherForActivityResult
+        }
+        scope.launch {
+            val read = withContext(Dispatchers.IO) {
+                try {
+                    AttachmentReader.encode(AttachmentReader.Received("photo-${file.name}", "image/jpeg", file.readBytes()))
+                } catch (e: IOException) {
+                    null
+                } finally {
+                    file.delete()
+                }
+            }
+            currentOnRead(listOf(read).toReadResult())
+        }
+    }
+    val startCamera: () -> Unit = {
+        try {
+            val dir = File(context.cacheDir, "chat-image-exports/camera").apply { mkdirs() }
+            dir.listFiles()?.forEach { it.delete() }
+            val file = File(dir, "camera-${System.currentTimeMillis()}.jpg")
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.chat-image-exports", file)
+            cameraFile = file.absolutePath
+            camera.launch(uri)
+        } catch (e: RuntimeException) {
+            // No camera app, or the provider refused the file.
+            cameraFile = null
+            Toast.makeText(context, "No se pudo abrir la cámara", Toast.LENGTH_SHORT).show()
+        }
+    }
+    // The app declares CAMERA (QR scanning), so the camera app may only be used once it is granted.
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startCamera()
+        else Toast.makeText(context, "Se necesita permiso de cámara", Toast.LENGTH_SHORT).show()
+    }
+    val hasCamera = remember { context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
     return object : AttachmentPicker {
         override fun pickPhotos() = photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
 
         override fun pickFiles() = filePicker.launch(arrayOf("*/*"))
+
+        override val canTakePhoto: Boolean get() = hasCamera
+
+        override fun takePhoto() {
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                startCamera()
+            } else {
+                cameraPermission.launch(Manifest.permission.CAMERA)
+            }
+        }
     }
 }
 

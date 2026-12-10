@@ -141,6 +141,7 @@
     <string name="chat_background_action">Move to background</string>
     <string name="chat_attach">Attach</string>
     <string name="chat_attach_photo">Photo</string>
+    <string name="chat_attach_camera">Take photo</string>
     <string name="chat_attach_file">File</string>
     <string name="chat_attach_paste">Paste image</string>
     <string name="chat_paste_copied_image">Paste copied image</string>

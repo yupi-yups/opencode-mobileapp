@@ -78,6 +78,7 @@ internal fun BottomArea(
     onDictate: () -> Unit = {},
     onVoice: (VoiceInputEvent) -> Unit = {},
     onHoldVoice: () -> Unit = {},
+    onTakePhoto: (() -> Unit)? = null,
 ) {
     val c = OcTheme.colors
     val editMode = LocalEditMode.current
@@ -154,6 +155,7 @@ internal fun BottomArea(
             onEvent,
             onAttachPhoto,
             onAttachFile,
+            onTakePhoto = onTakePhoto,
             // A paste from a menu uses the offered copy too.
             onPaste = paste?.let { action ->
                 {

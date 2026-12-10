@@ -1,6 +1,7 @@
 package io.github.beppe2880.opencodemobile.feature.chat
 
 import androidx.compose.runtime.Immutable
+import io.github.beppe2880.opencodemobile.core.domain.TextImages
 import io.github.beppe2880.opencodemobile.core.domain.ImageAttachment
 import io.github.beppe2880.opencodemobile.core.domain.Message
 import io.github.beppe2880.opencodemobile.core.domain.ModelRef
@@ -44,7 +45,8 @@ sealed interface ChatItem {
         /** Sent from here and not acknowledged by the server yet (still uploading); also [pending]. */
         val sending: Boolean = false,
     ) : ChatItem
-    data class Text(override val key: String, val text: String, val streaming: Boolean) : ChatItem
+    /** [media]: images the reply names by path on the server, shown under it. */
+    data class Text(override val key: String, val text: String, val streaming: Boolean, val media: List<ToolMedia> = emptyList()) : ChatItem
     data class Reasoning(override val key: String, val text: String, val streaming: Boolean, val durationMs: Long?) : ChatItem
 
     /**
@@ -277,7 +279,9 @@ object ChatItemsBuilder {
                             }
                             is Part.Text -> if (part.text.isNotBlank() || part.streaming) {
                                 flushTools()
-                                addTurnItem(ChatItem.Text("${message.id}/${part.key}", part.text, part.streaming))
+                                val callId = TextImages.callId(part.key)
+                                val textMedia = part.files.mapIndexed { i, file -> ToolMedia(message.id, callId, i, file) }
+                                addTurnItem(ChatItem.Text("${message.id}/${part.key}", part.text, part.streaming, textMedia))
                             }
                             is Part.Reasoning -> if (showReasoning && (part.text.isNotBlank() || part.streaming)) {
                                 flushTools()

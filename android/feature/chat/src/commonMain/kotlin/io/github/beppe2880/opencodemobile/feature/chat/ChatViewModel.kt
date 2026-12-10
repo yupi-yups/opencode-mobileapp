@@ -1,6 +1,7 @@
 package io.github.beppe2880.opencodemobile.feature.chat
 
 import androidx.lifecycle.viewModelScope
+import io.github.beppe2880.opencodemobile.core.domain.TextImages
 import io.github.beppe2880.opencodemobile.core.domain.CachedMedia
 import io.github.beppe2880.opencodemobile.core.domain.CatalogRepository
 import io.github.beppe2880.opencodemobile.core.domain.ChangesScope
@@ -871,6 +872,7 @@ class ChatViewModel(
             val media = when (item) {
                 is ChatItem.Tools -> item.media
                 is ChatItem.Activity -> item.media
+                is ChatItem.Text -> item.media
                 else -> return@firstNotNullOfOrNull null
             }
             media.takeIf { list -> list.any { it.messageId == messageId && it.callId == callId && it.index == index } }
@@ -1069,6 +1071,32 @@ class ChatViewModel(
             updateState { it.copy(toolMediaLoaded = it.toolMediaLoaded + key) }
             rebuild()
         }
+    }
+
+    /**
+     * Images a finished reply names by path on the server, as cards under it; their content is
+     * fetched like tool images ([loadToolMedia]) and kept in [images].
+     */
+    private fun withTextImages(visible: List<Message>): List<Message> = visible.map { message ->
+        if (message !is Message.Assistant) return@map message
+        var changed = false
+        val parts = message.parts.map { part ->
+            val text = part as? Part.Text
+            val files = text?.takeIf { !it.streaming }?.let { TextImages.files(it.text) }
+            if (text == null || files.isNullOrEmpty()) {
+                part
+            } else {
+                changed = true
+                val fetched = images.get(toolMediaKey(message.id, TextImages.callId(text.key)))
+                text.copy(
+                    files = files.mapIndexed { i, file ->
+                        val uri = fetched?.getOrNull(i)
+                        if (uri != null) file.copy(uri = uri) else file
+                    },
+                )
+            }
+        }
+        if (changed) message.copy(parts = parts) else message
     }
 
     /** Fills in tool images fetched by [loadToolMedia], kept in [images] across chats. */
@@ -1625,7 +1653,7 @@ class ChatViewModel(
         val shown = if (queuedIds.isEmpty()) visible else visible.filterNot { it is Message.User && it.id in queuedIds }
         followShells(shown)
         val items = ChatItemsBuilder.build(
-            withLiveOutput(withToolMedia(withImages(withSentImages(shown)))),
+            withLiveOutput(withToolMedia(withTextImages(withImages(withSentImages(shown))))),
             state.running,
             showReasoning,
             state.models::labelFor,

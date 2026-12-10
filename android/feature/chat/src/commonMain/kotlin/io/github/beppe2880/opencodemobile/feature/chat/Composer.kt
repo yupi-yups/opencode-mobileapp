@@ -53,6 +53,7 @@ import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Terminal
@@ -118,6 +119,7 @@ import io.github.beppe2880.opencodemobile.core.ui.theme.OcSpacing
 import io.github.beppe2880.opencodemobile.core.ui.theme.OcTheme
 import io.github.beppe2880.opencodemobile.feature.chat.resources.Res
 import io.github.beppe2880.opencodemobile.feature.chat.resources.chat_attach
+import io.github.beppe2880.opencodemobile.feature.chat.resources.chat_attach_camera
 import io.github.beppe2880.opencodemobile.feature.chat.resources.chat_attach_file
 import io.github.beppe2880.opencodemobile.feature.chat.resources.chat_attach_paste
 import io.github.beppe2880.opencodemobile.feature.chat.resources.chat_attach_photo
@@ -162,6 +164,8 @@ internal fun Composer(
     onAttachPhoto: () -> Unit,
     onAttachFile: () -> Unit,
     onPaste: (() -> Unit)? = null,
+    /** Opens the camera; null when the device has none. */
+    onTakePhoto: (() -> Unit)? = null,
     /** An image copied a moment ago, offered above the text. */
     clipboardImage: ClipboardImageOffer? = null,
     modifier: Modifier = Modifier,
@@ -352,7 +356,7 @@ internal fun Composer(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(OcSpacing.xs),
                     ) {
-                        if (!state.isBtw) AttachButton(onAttachPhoto, onAttachFile, onPaste)
+                        if (!state.isBtw) AttachButton(onAttachPhoto, onAttachFile, onPaste, onTakePhoto)
                         AgentSelector(state.agents, state.agent, onSelect = { onEvent(ChatEvent.SelectAgent(it)) })
                         ModelButton(
                             model = state.model,
@@ -593,7 +597,7 @@ private fun ShellHint(directory: String) {
 }
 
 @Composable
-private fun AttachButton(onAttachPhoto: () -> Unit, onAttachFile: () -> Unit, onPaste: (() -> Unit)? = null) {
+private fun AttachButton(onAttachPhoto: () -> Unit, onAttachFile: () -> Unit, onPaste: (() -> Unit)? = null, onTakePhoto: (() -> Unit)? = null) {
     val c = OcTheme.colors
     var open by rememberSaveable { mutableStateOf(false) }
     Box {
@@ -612,6 +616,15 @@ private fun AttachButton(onAttachPhoto: () -> Unit, onAttachFile: () -> Unit, on
                     onAttachPhoto()
                 },
                 modifier = Modifier.testTag("chat_attach_photo"),
+            )
+            if (onTakePhoto != null) DropdownMenuItem(
+                text = { Text(stringResource(Res.string.chat_attach_camera), color = c.textBase) },
+                leadingIcon = { Icon(Icons.Outlined.PhotoCamera, null, tint = c.iconBase) },
+                onClick = {
+                    open = false
+                    onTakePhoto()
+                },
+                modifier = Modifier.testTag("chat_attach_camera"),
             )
             DropdownMenuItem(
                 text = { Text(stringResource(Res.string.chat_attach_file), color = c.textBase) },

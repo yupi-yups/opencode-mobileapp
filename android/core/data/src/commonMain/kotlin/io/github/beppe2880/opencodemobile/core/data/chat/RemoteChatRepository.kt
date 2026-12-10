@@ -26,6 +26,7 @@ import io.github.beppe2880.opencodemobile.core.data.files.fileLocation
 import io.github.beppe2880.opencodemobile.core.data.resultOf
 import io.github.beppe2880.opencodemobile.core.domain.ChangesScope
 import io.github.beppe2880.opencodemobile.core.domain.ChatRepository
+import io.github.beppe2880.opencodemobile.core.domain.TextImages
 import io.github.beppe2880.opencodemobile.core.domain.FileDiff
 import io.github.beppe2880.opencodemobile.core.domain.Form
 import io.github.beppe2880.opencodemobile.core.domain.FormAnswer
@@ -166,6 +167,12 @@ internal class RemoteChatRepository(
     ): Result<List<String?>> = resultOf {
         val client = clients.active()
         val assistant = awaitBody { client.sessions.sessionMessageGet(sessionId, messageId) }.data.toDomain() as? Message.Assistant
+        TextImages.partKey(callId)?.let { key ->
+            val text = assistant?.parts?.firstOrNull { it is Part.Text && it.key == key } as? Part.Text
+            return@resultOf TextImages.files(text?.text.orEmpty()).map { file ->
+                file.serverPath?.let { path -> readImage(directory, path, file.baseMime) }
+            }
+        }
         val tool = assistant?.parts?.firstOrNull { it is Part.Tool && it.callId == callId } as? Part.Tool
         tool?.files.orEmpty().map { file ->
             when {

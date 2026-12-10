@@ -379,7 +379,7 @@ internal fun TranscriptItem(
             directory = state.directory,
             onOpenFile = { onEvent(ChatEvent.OpenFile(it)) },
         )
-        is ChatItem.Text -> AssistantText(item, cache, modifier)
+        is ChatItem.Text -> WithToolMedia(item.media, state, onEvent, modifier) { textModifier -> AssistantText(item, cache, textModifier) }
         is ChatItem.Reasoning -> ReasoningBlock(
             item = item,
             expanded = state.isExpanded("r:${item.key}"),

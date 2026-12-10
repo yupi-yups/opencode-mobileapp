@@ -85,7 +85,8 @@ sealed interface Part {
     /** Stable key inside one assistant message. */
     val key: String
 
-    data class Text(val ordinal: Int, val text: String, val streaming: Boolean = false) : Part {
+    /** [files]: images the text names by path ([TextImages]), filled in by the chat screen. */
+    data class Text(val ordinal: Int, val text: String, val streaming: Boolean = false, val files: List<ToolFile> = emptyList()) : Part {
         override val key: String get() = "text-$ordinal"
     }
 

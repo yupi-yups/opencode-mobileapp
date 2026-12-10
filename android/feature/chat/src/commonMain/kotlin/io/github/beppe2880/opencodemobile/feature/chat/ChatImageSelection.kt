@@ -73,6 +73,7 @@ import io.github.beppe2880.opencodemobile.core.ui.resources.Res as UiRes
 internal fun ChatItem.toolMedia(): List<ToolMedia> = when (this) {
     is ChatItem.Tools -> media
     is ChatItem.Activity -> media
+    is ChatItem.Text -> media
     else -> emptyList()
 }
 

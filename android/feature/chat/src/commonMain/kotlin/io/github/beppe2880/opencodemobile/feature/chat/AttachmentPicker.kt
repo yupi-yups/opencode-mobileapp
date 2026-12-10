@@ -12,6 +12,12 @@ internal interface AttachmentPicker {
     fun pickPhotos()
 
     fun pickFiles()
+
+    /** True when [takePhoto] can open a camera on this device. */
+    val canTakePhoto: Boolean get() = false
+
+    /** Takes a photo with the system camera app and attaches it like a picked one. */
+    fun takePhoto() {}
 }
 
 /** [onRead] gets one result per read: the files it could take, and how many it could not. */
