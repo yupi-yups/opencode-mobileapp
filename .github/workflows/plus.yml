@@ -35,14 +35,19 @@ jobs:
           OCM_KEY_PASSWORD: android
         run: |
           set -euo pipefail
-          VERSION="$(cat ../version.txt)"
-          ./gradlew :app:assembleRelease --console=plain \
-            -PappIdSuffix=.plus \
-            "-PappName=OpenCode Mobile+" \
-            "-PversionName=${VERSION}-plus.${{ github.run_number }}" \
-            "-PversionCode=$((2300000 + ${{ github.run_number }}))"
+          # Four numbers (0.23.0.7): the app's update check reads this as a newer release.
+          APP_VERSION="$(cat ../version.txt).${{ github.run_number }}"
+          build() {
+            ./gradlew :app:assembleRelease --console=plain \
+              -PappIdSuffix=.plus \
+              "-PappName=OpenCode Mobile+" \
+              "-PversionName=${APP_VERSION}" \
+              "-PversionCode=$((2300000 + ${{ github.run_number }}))"
+          }
+          # Plugin downloads sometimes fail on the runner; one retry clears it.
+          build || { sleep 30; build; }
           mkdir -p ../dist
-          cp app/build/outputs/apk/release/app-release.apk "../dist/OpenCode-Mobile-Plus-${VERSION}-plus.${{ github.run_number }}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "../dist/OpenCode-Mobile-Plus-${APP_VERSION}.apk"
 
       - name: Verify the APK signature
         run: |
@@ -58,8 +63,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          VERSION="$(cat version.txt)"
-          TAG="plus-${{ github.run_number }}"
-          gh release create "$TAG" dist/*.apk --target "${{ github.sha }}" \
-            --title "OpenCode Mobile+ ${VERSION}-plus.${{ github.run_number }}" \
-            --notes "OpenCode Mobile ${VERSION} (beppe2880/opencode-mobile) con /reload y /restart. Se instala al lado de la app oficial."
+          APP_VERSION="$(cat version.txt).${{ github.run_number }}"
+          # The commit message is what the app shows as "what's new".
+          git log -1 --format=%B | grep -vE '^(Co-Authored-By|Claude-Session):' > notes.md
+          gh release create "v${APP_VERSION}" dist/*.apk --target "${{ github.sha }}" \
+            --title "OpenCode Mobile+ ${APP_VERSION}" \
+            --notes-file notes.md

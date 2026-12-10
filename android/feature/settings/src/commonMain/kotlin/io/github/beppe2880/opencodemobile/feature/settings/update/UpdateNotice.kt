@@ -47,9 +47,10 @@ fun UpdateNoticeRoute(modifier: Modifier = Modifier) {
     val viewModel: UpdateNoticeViewModel = koinViewModel()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val uriHandler = LocalUriHandler.current
+    val installApk = rememberApkInstaller()
     CollectEffect(viewModel.effect) { effect ->
         when (effect) {
-            is UpdateNoticeEffect.OpenUrl -> runCatching { uriHandler.openUri(effect.url) }
+            is UpdateNoticeEffect.OpenUrl -> if (installApk(effect.url)) Unit else runCatching { uriHandler.openUri(effect.url) }
         }
     }
     if (state.bannerVisible) UpdateNotice(state, viewModel::onEvent, modifier)

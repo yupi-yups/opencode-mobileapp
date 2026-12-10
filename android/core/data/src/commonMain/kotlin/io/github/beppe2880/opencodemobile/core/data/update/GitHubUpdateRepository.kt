@@ -112,7 +112,7 @@ internal class GitHubUpdateRepository(
         if (releases.isEmpty()) {
             prefs.remove(KEY_RELEASES)
         } else {
-            val stored = releases.map { StoredRelease(it.version, it.url, it.notes, it.publishedAt) }
+            val stored = releases.map { StoredRelease(it.version, it.url, it.notes, it.publishedAt, it.downloadUrl) }
             prefs.putString(KEY_RELEASES, StoreJson.encodeToString(StoredReleases, stored))
         }
     }
@@ -126,7 +126,7 @@ internal class GitHubUpdateRepository(
             return listOf(AppRelease(version, url))
         }
         return try {
-            StoreJson.decodeFromString(StoredReleases, json).map { AppRelease(it.version, it.url, it.notes, it.publishedAt) }
+            StoreJson.decodeFromString(StoredReleases, json).map { AppRelease(it.version, it.url, it.notes, it.publishedAt, it.downloadUrl) }
         } catch (_: SerializationException) {
             emptyList()
         } catch (_: IllegalArgumentException) {
@@ -141,7 +141,7 @@ internal class GitHubUpdateRepository(
     }
 
     @Serializable
-    private class StoredRelease(val version: String, val url: String, val notes: String = "", val publishedAt: Long? = null)
+    private class StoredRelease(val version: String, val url: String, val notes: String = "", val publishedAt: Long? = null, val downloadUrl: String? = null)
 
     internal companion object {
         const val CHECK_INTERVAL_MS = 24L * 60 * 60 * 1000

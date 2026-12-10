@@ -15,7 +15,7 @@ data class UpdateTarget(
     /** What the notice offers for [release]. */
     fun actionFor(release: AppRelease): UpdateAction = when {
         storeUrl != null -> UpdateAction(UpdateActionKind.Store, storeUrl)
-        releaseHasDownload -> UpdateAction(UpdateActionKind.Download, release.url)
+        releaseHasDownload -> UpdateAction(UpdateActionKind.Download, release.downloadUrl ?: release.url)
         else -> UpdateAction(UpdateActionKind.ReleaseNotes, release.url)
     }
 

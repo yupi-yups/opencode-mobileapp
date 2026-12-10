@@ -5,7 +5,14 @@ package io.github.beppe2880.opencodemobile.core.domain
  * release notes as published (Markdown, read with [ReleaseNotes.parse]). [publishedAt] is when
  * it was published, in epoch milliseconds; null when unknown (releases saved by older versions).
  */
-data class AppRelease(val version: String, val url: String, val notes: String = "", val publishedAt: Long? = null)
+data class AppRelease(
+    val version: String,
+    val url: String,
+    val notes: String = "",
+    val publishedAt: Long? = null,
+    /** The APK attached to the release, downloaded and installed by the app; null when none. */
+    val downloadUrl: String? = null,
+)
 
 /** A newer release of the app than the installed one. */
 data class AppUpdate(

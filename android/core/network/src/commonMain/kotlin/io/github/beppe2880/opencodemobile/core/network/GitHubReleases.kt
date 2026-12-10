@@ -83,7 +83,8 @@ class GitHubReleases(
             .mapNotNull { release ->
                 val version = release.tagName.removePrefix("v").removePrefix("V")
                 AppVersion.parse(version)?.let {
-                    it to AppRelease(version, release.htmlUrl, release.body.orEmpty(), release.publishedAt?.let(::epochMillis))
+                    val apk = release.assets.firstOrNull { asset -> asset.name.endsWith(".apk") }?.downloadUrl
+                    it to AppRelease(version, release.htmlUrl, release.body.orEmpty(), release.publishedAt?.let(::epochMillis), apk)
                 }
             }
             .sortedByDescending { it.first }
@@ -121,6 +122,13 @@ class GitHubReleases(
         val prerelease: Boolean = false,
         val body: String? = null,
         @SerialName("published_at") val publishedAt: String? = null,
+        val assets: List<Asset> = emptyList(),
+    )
+
+    @Serializable
+    private class Asset(
+        val name: String,
+        @SerialName("browser_download_url") val downloadUrl: String,
     )
 
     companion object {
@@ -129,7 +137,8 @@ class GitHubReleases(
 
         /** Releases read for the What's New page: one page of the GitHub API. */
         const val HISTORY_COUNT = 30
-        private const val REPOSITORY = "beppe2880/opencode-mobile"
+        // OpenCode Mobile+: updates come from the releases built from the opencode-mobile-plus branch.
+        private const val REPOSITORY = "yupi-yups/opencode-mobileapp"
         private const val RELEASES_URL = "https://api.github.com/repos/$REPOSITORY/releases"
         private const val RELEASES_PAGE = "https://github.com/$REPOSITORY/releases/"
         private const val USER_AGENT = "opencode-mobile"
