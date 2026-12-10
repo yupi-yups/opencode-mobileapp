@@ -44,6 +44,11 @@ jobs:
           mkdir -p ../dist
           cp app/build/outputs/apk/release/app-release.apk "../dist/OpenCode-Mobile-Plus-${VERSION}-plus.${{ github.run_number }}.apk"
 
+      - name: Verify the APK signature
+        run: |
+          SIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
+          "$SIGNER" verify --verbose --print-certs dist/*.apk
+
       - uses: actions/upload-artifact@v4
         with:
           name: apk
