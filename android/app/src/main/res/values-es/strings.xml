@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <string name="notif_channel_running">Sesiones en curso</string>
+    <string name="notif_channel_attention">Esperando tu respuesta</string>
+    <string name="notif_channel_finished">Sesiones terminadas</string>
+    <plurals name="notif_running_count">
+        <item quantity="one">%1$d sesión en curso</item>
+        <item quantity="many">%1$d sesiones en curso</item>
+        <item quantity="other">%1$d sesiones en curso</item>
+    </plurals>
+    <string name="notif_activity_thinking">Pensando…</string>
+    <string name="notif_activity_writing">Escribiendo…</string>
+    <string name="notif_activity_tool">Ejecutando %1$s</string>
+    <string name="notif_activity_working">Trabajando…</string>
+    <string name="notif_permission_text">Permiso necesario: %1$s</string>
+    <string name="notif_question_text">Pregunta: %1$s</string>
+    <string name="notif_allow_once">Permitir una vez</string>
+    <string name="notif_reject">Rechazar</string>
+    <string name="notif_finished">Terminada</string>
+    <string name="notif_failed">Fallida</string>
+    <string name="notif_interrupted">Detenida</string>
+    <string name="notif_untitled">Sesión sin título</string>
+    <string name="notif_reply_action">Responder</string>
+    <string name="notif_reply_hint">Escribe tu respuesta</string>
+    <string name="notif_attention_public">Una sesión espera tu respuesta</string>
+    <string name="notif_reply_failed">No se pudo enviar la respuesta. Abre la sesión para responder.</string>
+    <string name="notif_reply_sent">Respuesta enviada</string>
+    <string name="notif_question_more">%1$s\nAbre la app para ver las otras opciones (%2$d).</string>
+    <string name="notif_intro_title">Recibe avisos de tus sesiones</string>
+    <string name="notif_intro_text">Mientras una sesión está en curso, la app sigue conectada a tu servidor en segundo plano para avisarte cuando el agente necesita un permiso o una respuesta, y cuando termina. Puedes permitir o rechazar un cambio directamente desde la notificación.\n\nLas notificaciones llegan directamente de tu servidor, sin otros servicios de por medio. Puedes desactivarlas cuando quieras en Ajustes.</string>
+    <string name="notif_intro_allow">Permitir</string>
+    <string name="notif_intro_later">Ahora no</string>
+    <string name="voice_channel">Grabación de voz</string>
+    <string name="voice_recording_title">Grabando un mensaje de voz</string>
+    <string name="voice_recording_text">Toca Detener para convertirlo en texto en el cuadro de mensaje.</string>
+    <string name="voice_recording_stop">Detener</string>
+    <string name="widget_label">Sesiones de OpenCode</string>
+    <string name="widget_description">Sesiones en ejecución y recientes, y un botón para iniciar una nueva.</string>
+    <string name="widget_new_session">Nueva</string>
+    <string name="widget_refresh">Actualizar</string>
+    <string name="widget_not_connected">No conectado</string>
+    <string name="widget_no_server">Abre la app para conectarte a un servidor.</string>
+    <string name="widget_empty">Aún no hay sesiones. Toca Nueva para iniciar una.</string>
+    <string name="widget_offline">%1$s · sin conexión, mostrando sesiones guardadas</string>
+    <plurals name="widget_running">
+        <item quantity="one">%1$s · %2$d en ejecución</item>
+        <item quantity="other">%1$s · %2$d en ejecución</item>
+    </plurals>
+    <string name="widget_session_running">en ejecución</string>
+    <string name="widget_untitled">Nueva sesión</string>
+    <string name="widget_preview_server">Mi servidor · 1 en ejecución</string>
+    <string name="widget_preview_session">Corregir la redirección del inicio de sesión</string>
+    <string name="widget_preview_session_2">Añadir modo oscuro a los ajustes</string>
+</resources>

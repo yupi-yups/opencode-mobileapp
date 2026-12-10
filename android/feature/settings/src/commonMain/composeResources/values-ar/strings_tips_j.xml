@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tips_j_sessions_bulk_title">إجراءات دفعية للجلسات</string>
+    <string name="tips_j_sessions_bulk_body">اضغط مطوّلاً على جلسة لتحديدها ثم اضغط على صفوف أخرى. ثبّت أو اكتم الصوت أو ألغِ الكتم أو أرشف أو ضع علامة مقروءة أو غير مقروءة أو احذفها معًا، أو أعد تسميتها عند تحديد واحدة فقط. زر الرجوع ينهي التحديد. تبقى علامات عدم القراءة على هذا الجهاز فقط.</string>
+    <string name="tips_j_sessions_bulk_demo">يُضغط مطوّلًا على جلسة؛ يُحدد صفّان ثم تحذفهما القائمة بعد تأكيد واحد.</string>
+    <string name="tips_j_hide_keyboard_title">إخفاء لوحة المفاتيح بعد الإرسال</string>
+    <string name="tips_j_hide_keyboard_body">فعّل «إخفاء لوحة المفاتيح بعد الإرسال» من الإعدادات ← مربع الرسالة: بعد إرسال الرسالة، تُغلق لوحة المفاتيح لتقرأ الإجابة أثناء ظهورها. اضغط على مربع الرسالة للكتابة من جديد. إذا فشل الإرسال، يبقى النص ولوحة المفاتيح كما هما.</string>
+    <string name="tips_j_hide_keyboard_demo">يُكتب موجّه ويُرسل؛ تنزلق لوحة المفاتيح بعيدًا وتظهر الإجابة تدريجيًا فوق المحادثة كلها.</string>
+    <string name="tips_j_hide_keyboard_prompt">لماذا يفشل البناء؟</string>
+    <string name="tips_j_hide_keyboard_answer">يتوقع الاختبار **ParserTest** سطرًا جديدًا في نهاية الملف. أضفته إلى `fixtures/input.txt` فيمرّ البناء مجددًا.</string>
+    <string name="tips_j_ios_demo_title">العرض التجريبي دون اتصال على iPhone وiPad</string>
+    <string name="tips_j_ios_demo_body">على iPhone وiPad أيضًا، اضغط «تجربة بدون خادم» في شاشة الاتصال لتصفّح جلسات تجريبية وردود مُعدّة مسبقًا. لا شيء يغادر جهازك.</string>
+    <string name="tips_j_app_lock_title">اقفل التطبيق بالوجه أو البصمة</string>
+    <string name="tips_j_app_lock_body">فعّل «قفل التطبيق» من الإعدادات ← الأمان: يطلب OpenCode وجهك أو بصمتك أو رمز قفل الجهاز قبل عرض جلساتك. اختر متى يُطلب مجددًا: عند مغادرة التطبيق وعند إطفاء الشاشة، فورًا أو بعد بضع دقائق. على شبكات Wi-Fi الموثوقة، أو عندما يكون الخادم على شبكتك المحلية، يُفتح التطبيق دون طلب.</string>
+    <string name="tips_j_app_lock_demo">يعود التطبيق مقفلًا؛ يفتح «فتح القفل» نافذة النظام، وتعرض البصمة الجلسات من جديد.</string>
+    <string name="tips_j_image_actions_title">نسخ صور المحادثة ومشاركتها</string>
+    <string name="tips_j_image_actions_body">اضغط مطولًا على صورة في المحادثة لتحديدها، ثم انقر على صور أخرى، حتى من رسائل أو أدوات أخرى، وشاركها معًا. يحدد «تحديد الكل» كل صور المحادثة، ويعمل النسخ عند تحديد صورة واحدة فقط.</string>
+    <string name="tips_j_compact_search_title">بحث مضغوط في الجلسات</string>
+    <string name="tips_j_compact_search_body">اضغط على العدسة المكبرة بجوار الإعدادات للبحث. يبقى نص البحث ظاهرًا أثناء تصفح النتائج، وتظل الفلاتر متاحة دائمًا في الشريط العلوي.</string>
+    <string name="tips_j_compact_search_demo">يُنقر على العدسة المكبرة في الشريط العلوي؛ فيُفتح حقل البحث، وعند كتابة checkout تبقى الجلسة المطابقة فقط.</string>
+    <string name="tips_j_compact_search_placeholder">البحث عن جلسات</string>
+    <string name="tips_j_undo_keyboard_title">إبقاء لوحة المفاتيح مغلقة بعد التراجع</string>
+    <string name="tips_j_undo_keyboard_body">يعيد التراجع الرسالة إلى مربع الرسالة ويفتح لوحة المفاتيح حتى تتمكن من تعديلها وإعادة إرسالها. أوقف «فتح لوحة المفاتيح بعد التراجع» من الإعدادات ← مربع الرسالة عندما تتراجع فقط لاستعادة تغييرات أو لقراءة المحادثة: تبقى الرسالة في مربع الرسالة، وتبقى لوحة المفاتيح مغلقة.</string>
+    <string name="tips_j_undo_keyboard_demo">يُتراجع عن رسالة؛ يعود نصها إلى مربع الرسالة بينما تبقى لوحة المفاتيح مغلقة ويأخذ المحادثة الشاشة كاملة.</string>
+    <string name="tips_j_undo_keyboard_undo">التراجع من هنا</string>
+</resources>

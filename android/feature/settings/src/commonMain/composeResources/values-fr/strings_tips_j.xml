@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tips_j_sessions_bulk_title">Actions groupées sur les sessions</string>
+    <string name="tips_j_sessions_bulk_body">Appuyez longuement sur une session pour la sélectionner, puis touchez d'autres lignes. Épinglez, coupez ou réactivez les notifications, archivez, marquez comme lues ou non lues ou supprimez-les ensemble ; renommez quand une seule est sélectionnée. Retour quitte la sélection. Les marques de non-lu restent sur cet appareil.</string>
+    <string name="tips_j_sessions_bulk_demo">Une session est appuyée longuement ; deux lignes sont sélectionnées et le menu les supprime après une confirmation.</string>
+    <string name="tips_j_hide_keyboard_title">Masquer le clavier après l'envoi</string>
+    <string name="tips_j_hide_keyboard_body">Activez Masquer le clavier après l'envoi dans Paramètres → Champ de message : une fois un message envoyé, le clavier se ferme pour que vous puissiez lire la réponse au fur et à mesure. Touchez le champ de message pour écrire à nouveau. Si l'envoi échoue, le texte et le clavier restent.</string>
+    <string name="tips_j_hide_keyboard_demo">Un prompt est saisi puis envoyé ; le clavier glisse hors de l'écran et la réponse s'affiche en flux sur toute la discussion.</string>
+    <string name="tips_j_hide_keyboard_prompt">Pourquoi la compilation échoue-t-elle ?</string>
+    <string name="tips_j_hide_keyboard_answer">Le test **ParserTest** attend un saut de ligne final. Je l'ai ajouté à `fixtures/input.txt` et la compilation passe à nouveau.</string>
+    <string name="tips_j_ios_demo_title">La démo hors ligne sur iPhone et iPad</string>
+    <string name="tips_j_ios_demo_body">Sur iPhone et iPad aussi, touchez Essayer sans serveur sur l'écran Connexion pour explorer des sessions d'exemple et des réponses scénarisées. Rien ne quitte votre appareil.</string>
+    <string name="tips_j_app_lock_title">Verrouillez l'app avec votre visage ou une empreinte</string>
+    <string name="tips_j_app_lock_body">Activez Verrouillage de l'app dans Paramètres → Sécurité : OpenCode demande votre visage, une empreinte ou le code de l'appareil avant d'afficher vos sessions. Choisissez quand redemander : en quittant l'app et en éteignant l'écran, tout de suite ou après quelques minutes. Sur les réseaux Wi-Fi de confiance, ou avec le serveur sur votre réseau local, l'app s'ouvre sans demander.</string>
+    <string name="tips_j_app_lock_demo">L'app revient verrouillée ; Déverrouiller ouvre l'invite système et une empreinte affiche à nouveau les sessions.</string>
+    <string name="tips_j_image_actions_title">Copier et partager les images du chat</string>
+    <string name="tips_j_image_actions_body">Appuyez longuement sur une image du chat pour la sélectionner, puis touchez d'autres images, même d'autres messages ou outils, et partagez-les ensemble. Tout sélectionner choisit toutes les images du chat ; Copier fonctionne quand une seule image est sélectionnée.</string>
+    <string name="tips_j_compact_search_title">Recherche compacte des sessions</string>
+    <string name="tips_j_compact_search_body">Touchez la loupe à côté des paramètres pour lancer une recherche. Votre requête reste visible pendant que vous parcourez les résultats, et les filtres sont toujours accessibles dans la barre supérieure.</string>
+    <string name="tips_j_compact_search_demo">La loupe de la barre du haut est touchée ; le champ de recherche s'ouvre et la saisie de checkout ne laisse que la session correspondante.</string>
+    <string name="tips_j_compact_search_placeholder">Rechercher des sessions</string>
+    <string name="tips_j_undo_keyboard_title">Garder le clavier fermé après Annuler</string>
+    <string name="tips_j_undo_keyboard_body">Annuler remet le message dans le champ de message et ouvre le clavier pour que vous puissiez le modifier et le renvoyer. Désactivez Ouvrir le clavier après Annuler dans Paramètres → Champ de message si vous annulez seulement pour revenir en arrière ou lire le chat : le message attend toujours dans le champ, clavier fermé.</string>
+    <string name="tips_j_undo_keyboard_demo">Un message est annulé ; son texte revient dans le champ de message pendant que le clavier reste fermé et que le chat occupe tout l'écran.</string>
+    <string name="tips_j_undo_keyboard_undo">Annuler à partir d’ici</string>
+</resources>

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tips_j_sessions_bulk_title">Bulk actions on sessions</string>
+    <string name="tips_j_sessions_bulk_body">Long-press a session to select it, then tap more rows. Pin, mute or unmute, archive, mark read or unread or delete them together; rename when only one is selected. Back leaves the selection. Unread marks stay on this device.</string>
+    <string name="tips_j_sessions_bulk_demo">A session is long-pressed; two rows are selected and the menu deletes them after one confirmation.</string>
+    <string name="tips_j_hide_keyboard_title">Hide the keyboard after sending</string>
+    <string name="tips_j_hide_keyboard_body">Turn on Hide keyboard after sending in Settings → Message box: once a message is sent, the keyboard closes so you can read the answer as it streams. Tap the message box to type again. If sending fails, the text and the keyboard stay.</string>
+    <string name="tips_j_hide_keyboard_demo">A prompt is typed and sent; the keyboard slides away and the answer streams in over the whole chat.</string>
+    <string name="tips_j_hide_keyboard_prompt">Why does the build fail?</string>
+    <string name="tips_j_hide_keyboard_answer">The test **ParserTest** expects a trailing newline. I added it to `fixtures/input.txt` and the build passes again.</string>
+    <string name="tips_j_ios_demo_title">The offline demo on iPhone and iPad</string>
+    <string name="tips_j_ios_demo_body">On iPhone and iPad too, tap Try without a server on the Connect screen to explore sample sessions and scripted replies. Nothing leaves your device.</string>
+    <string name="tips_j_app_lock_title">Lock the app with your face or fingerprint</string>
+    <string name="tips_j_app_lock_body">Turn on App lock in Settings → Security: OpenCode asks for your face, a fingerprint or the device passcode before showing your sessions. Choose when it asks again, when you leave the app and when you turn the screen off, right away or after some minutes. On trusted Wi-Fi networks, or with the server on your local network, it opens without asking.</string>
+    <string name="tips_j_app_lock_demo">The app comes back locked; Unlock opens the system prompt and a fingerprint shows the sessions again.</string>
+    <string name="tips_j_image_actions_title">Copy and share chat images</string>
+    <string name="tips_j_image_actions_body">Long-press an image in the chat to select it, then tap other images, even from other messages or tools, and share them together. Select all picks every image in the chat; Copy works when one image is selected.</string>
+    <string name="tips_j_compact_search_title">Compact session search</string>
+    <string name="tips_j_compact_search_body">Tap the magnifying glass next to Settings to search. Your query stays visible while you browse the results, and filters are always available in the top bar.</string>
+    <string name="tips_j_compact_search_demo">The magnifying glass in the top bar is tapped; the search field opens and typing checkout leaves only the matching session.</string>
+    <string name="tips_j_compact_search_placeholder">Search sessions</string>
+    <string name="tips_j_undo_keyboard_title">Keep the keyboard closed after Undo</string>
+    <string name="tips_j_undo_keyboard_body">Undo puts the prompt back into the message box and opens the keyboard so you can edit and resend it. Turn off Open the keyboard after Undo in Settings → Message box when you undo only to roll back changes or to read the chat: the prompt still waits in the message box, with the keyboard closed.</string>
+    <string name="tips_j_undo_keyboard_demo">A message is undone; its prompt goes back into the message box while the keyboard stays closed and the chat keeps the whole screen.</string>
+    <string name="tips_j_undo_keyboard_undo">Undo from here</string>
+</resources>

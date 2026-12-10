@@ -1,0 +1,622 @@
+package io.github.beppe2880.opencodemobile.core.data.chat
+
+import io.github.beppe2880.opencodemobile.api.apis.SessionApi
+import io.github.beppe2880.opencodemobile.api.models.FormReply
+import io.github.beppe2880.opencodemobile.api.models.PermissionReply
+import io.github.beppe2880.opencodemobile.api.models.SessionCommandRequest
+import io.github.beppe2880.opencodemobile.api.models.SessionCompactRequest
+import io.github.beppe2880.opencodemobile.api.models.SessionGenerateRequest
+import io.github.beppe2880.opencodemobile.api.models.SessionInboxDelivery
+import io.github.beppe2880.opencodemobile.api.models.SessionInboxUpdateRequest
+import io.github.beppe2880.opencodemobile.api.models.SessionMessageInfo
+import io.github.beppe2880.opencodemobile.api.models.SessionPermissionReplyRequest
+import io.github.beppe2880.opencodemobile.api.models.SessionPromptRequest
+import io.github.beppe2880.opencodemobile.api.models.SessionRevertStageRequest
+import io.github.beppe2880.opencodemobile.api.models.SessionShellRequest
+import io.github.beppe2880.opencodemobile.api.models.ShellCreateRequest
+import io.github.beppe2880.opencodemobile.api.models.SessionSwitchAgentRequest
+import io.github.beppe2880.opencodemobile.api.models.SessionSwitchModelRequest
+import io.github.beppe2880.opencodemobile.core.data.ConcurrentMap
+import io.github.beppe2880.opencodemobile.core.data.OpenCodeClients
+import io.github.beppe2880.opencodemobile.core.data.cache.CachedEntry
+import io.github.beppe2880.opencodemobile.core.data.cache.CachedTranscript
+import io.github.beppe2880.opencodemobile.core.data.cache.FileMediaCache
+import io.github.beppe2880.opencodemobile.core.data.cache.MessageCache
+import io.github.beppe2880.opencodemobile.core.data.files.fileLocation
+import io.github.beppe2880.opencodemobile.core.data.resultOf
+import io.github.beppe2880.opencodemobile.core.domain.ChangesScope
+import io.github.beppe2880.opencodemobile.core.domain.ChatRepository
+import io.github.beppe2880.opencodemobile.core.domain.FileDiff
+import io.github.beppe2880.opencodemobile.core.domain.Form
+import io.github.beppe2880.opencodemobile.core.domain.FormAnswer
+import io.github.beppe2880.opencodemobile.core.domain.Message
+import io.github.beppe2880.opencodemobile.core.domain.ModelRef
+import io.github.beppe2880.opencodemobile.core.domain.OpenCodeError
+import io.github.beppe2880.opencodemobile.core.domain.Part
+import io.github.beppe2880.opencodemobile.core.domain.PermissionDecision
+import io.github.beppe2880.opencodemobile.core.domain.PermissionRequest
+import io.github.beppe2880.opencodemobile.core.domain.PromptAttachment
+import io.github.beppe2880.opencodemobile.core.domain.PromptDelivery
+import io.github.beppe2880.opencodemobile.core.domain.QueuedPrompt
+import io.github.beppe2880.opencodemobile.core.domain.RunningCommand
+import io.github.beppe2880.opencodemobile.core.domain.ShellOutput
+import io.github.beppe2880.opencodemobile.core.network.MessageCodec
+import io.github.beppe2880.opencodemobile.core.network.awaitBody
+import io.github.beppe2880.opencodemobile.core.network.awaitSuccess
+import io.github.beppe2880.opencodemobile.core.network.isTimeout
+import io.github.beppe2880.opencodemobile.core.network.mapping.toApi
+import io.github.beppe2880.opencodemobile.core.network.mapping.toDomain
+import io.github.beppe2880.opencodemobile.core.network.mapping.toJson
+import io.github.beppe2880.opencodemobile.core.network.mapping.toQueuedPrompt
+import io.github.beppe2880.opencodemobile.core.network.receivedCount
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlin.io.encoding.Base64
+
+/**
+ * Chat operations on the active server. Transcripts are mirrored in [cache]; [maxMessages]
+ * bounds how much history one session keeps. Message pages are streamed, their inline images
+ * moved to [media] while they are read; cached messages refer to those files.
+ */
+internal class RemoteChatRepository(
+    private val clients: OpenCodeClients,
+    private val cache: MessageCache,
+    private val media: FileMediaCache,
+    private val maxMessages: Int = 1_000,
+) : ChatRepository {
+
+    override suspend fun generate(sessionId: String, prompt: String, serverId: String?): Result<String> = resultOf {
+        val api = (serverId?.let(clients::forServer) ?: clients.active()).sessions
+        awaitBody { api.sessionGenerate(sessionId, SessionGenerateRequest(prompt = prompt)) }.data.text.orEmpty()
+    }
+
+    /**
+     * Per server and session, where [olderMessages] continues once the cache is full. It is
+     * relative to what that call returned, so it is reset by [cachedMessages], which a chat
+     * calls when it starts showing a transcript again.
+     */
+    private val beyondCache = ConcurrentMap<Pair<String, String>, Beyond>()
+
+    override suspend fun cachedMessages(sessionId: String): List<Message> = try {
+        withContext(Dispatchers.Default) {
+            val serverId = clients.activeProfile().id
+            beyondCache.remove(serverId to sessionId)
+            cache.read(serverId, sessionId).entries.decodeOrNull().orEmpty().toTranscript()
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    /**
+     * Brings the newest part of the cached transcript up to date and returns the cached
+     * transcript. Entries up to the newest settled one (all older than any running step) no
+     * longer change, so only newer messages are fetched, newest first, until a settled entry
+     * shows up: the newest one, or an older one when a revert removed those after it. Without
+     * a usable cache, or when no settled entry is found within [maxMessages], the cache
+     * restarts from the newest page and [olderMessages] fills in the history.
+     */
+    override suspend fun messages(sessionId: String): Result<List<Message>> = resultOf {
+        val serverId = clients.activeProfile().id
+        val sync = syncOf(serverId, sessionId)
+        val transcript = sync.newer.withLock {
+            val (stored, version) = sync.read(serverId, sessionId)
+            val settled = stored.entries.decodeOrNull().orEmpty().takeWhile { MessageCodec.isSettled(it.info) }
+            val fetched = fetchNewer(sessionId, settled.mapTo(HashSet()) { it.id })
+            val newer = fetched.newestFirst.asReversed()
+            val max = maxOf(maxMessages, newer.size)
+            sync.store.withLock store@{
+                // Older pages stored while the newer messages were read stay, with their cursor.
+                val current = if (sync.writes == version) stored else cache.read(serverId, sessionId)
+                val entries = if (current === stored) settled else current.entries.decodeOrNull().orEmpty()
+                val anchor = fetched.anchor?.let { anchor -> entries.indexOfFirst { it.id == anchor } }
+                // The stored transcript was dropped meanwhile (a failed write): the next sync starts over.
+                if (anchor == -1) return@store newer.takeLast(max)
+                val kept = anchor?.let { entries.take(it + 1) }.orEmpty()
+                val olderCursor = if (fetched.anchor != null) current.olderCursor else fetched.olderCursor
+                cache.write(serverId, sessionId, kept.lastOrNull()?.id, newer.toEntries(), olderCursor, max)
+                sync.writes++
+                (kept + newer).takeLast(max)
+            }
+        }
+        media.settle()
+        transcript.toTranscript()
+    }
+
+    /**
+     * How the requests of one session share its stored transcript: [newer] serializes the syncs
+     * of the newest messages (and prefetches), [older] the older pages, and [store] guards each
+     * read and write of the cache. Only [store] is held around the cache, never across a request,
+     * so the user can page back while a long sync catches up. [writes] counts the changes: an
+     * operation that read the cache before its request reads it again when it changed meanwhile.
+     */
+    private class SessionSync {
+        val newer = Mutex()
+        val older = Mutex()
+        val store = Mutex()
+        var writes = 0
+    }
+
+    private val syncs = ConcurrentMap<Pair<String, String>, SessionSync>()
+
+    private fun syncOf(serverId: String, sessionId: String) = syncs.getOrPut(serverId to sessionId) { SessionSync() }
+
+    /** The stored transcript and the [SessionSync.writes] it reflects. */
+    private suspend fun SessionSync.read(serverId: String, sessionId: String): Pair<CachedTranscript, Int> =
+        store.withLock { cache.read(serverId, sessionId) to writes }
+
+    override suspend fun messageImages(sessionId: String, messageId: String): Result<List<String?>> = resultOf {
+        val api = clients.active().sessions
+        val user = awaitBody { api.sessionMessageGet(sessionId, messageId) }.data.toDomain() as? Message.User
+        // One entry per attachment so callers can index by prompt position.
+        user?.images.orEmpty().map { it.dataUri }
+    }
+
+    override suspend fun toolFileData(
+        sessionId: String,
+        directory: String,
+        messageId: String,
+        callId: String,
+    ): Result<List<String?>> = resultOf {
+        val client = clients.active()
+        val assistant = awaitBody { client.sessions.sessionMessageGet(sessionId, messageId) }.data.toDomain() as? Message.Assistant
+        val tool = assistant?.parts?.firstOrNull { it is Part.Tool && it.callId == callId } as? Part.Tool
+        tool?.files.orEmpty().map { file ->
+            when {
+                file.hasInlinePayload -> file.uri.takeIf { (file.inlineBytes ?: 0L) <= MAX_TOOL_FILE_BYTES }
+                file.isDataUri || file.isWebUrl || !file.baseMime.startsWith("image/") -> null
+                else -> file.serverPath?.let { path -> readImage(directory, path, file.baseMime) }
+            }
+        }
+    }
+
+    /** An image on the server as a `data:` URI; null when it is missing, too large or not an image. */
+    private suspend fun readImage(directory: String, path: String, mime: String): String? {
+        val (location, relative) = fileLocation(directory, path)
+        val read = try {
+            clients.active().readFile(location, relative, MAX_SERVER_IMAGE_BYTES)
+        } catch (e: OpenCodeError) {
+            return null
+        }
+        if (read.size > read.bytes.size || read.bytes.isEmpty()) return null
+        val type = read.mime?.substringBefore(';')?.trim()?.lowercase()?.takeIf { it.startsWith("image/") } ?: mime
+        return "data:$type;base64," + Base64.encode(read.bytes)
+    }
+
+    /**
+     * Loads the page before what was returned so far; null once the history is complete.
+     * Pages are stored while the cache has room. Beyond [maxMessages] they are only returned,
+     * and the cursor to the rest is kept in memory ([beyondCache]) for this chat.
+     */
+    override suspend fun olderMessages(sessionId: String): Result<List<Message>?> = resultOf {
+        val serverId = clients.activeProfile().id
+        val sync = syncOf(serverId, sessionId)
+        sync.older.withLock older@{
+            val key = serverId to sessionId
+            val (stored, version) = sync.read(serverId, sessionId)
+            val cursor = stored.olderCursor
+            if (cursor == null) {
+                // A cache below the cap without a cursor holds the complete history.
+                if (stored.entries.size < maxMessages) return@older null
+                return@older olderBeyondCache(sessionId, key, stored.entries)
+            }
+            val page = page(sessionId, PAGE_SIZE, cursor)
+            val fetched = page.data.asReversed().map { it.toStored() }
+            val next = page.cursor.next.takeIf { page.data.receivedCount == PAGE_SIZE }
+            val older = sync.store.withLock store@{
+                val current = if (sync.writes == version) stored else cache.read(serverId, sessionId)
+                // A sync started the cache over or dropped its history meanwhile: the page is only shown.
+                if (current.olderCursor != cursor) return@store fetched
+                val known = current.entries.mapTo(HashSet()) { it.id }
+                val older = fetched.filter { it.id !in known }
+                cache.prepend(serverId, sessionId, older.toEntries(), next, maxMessages)
+                sync.writes++
+                // Did not fit entirely: what follows is read without the cache.
+                if (current.entries.size + older.size > maxMessages) beyondCache[key] = Beyond(next) else beyondCache.remove(key)
+                older
+            }
+            media.settle()
+            older.toTranscript()
+        }
+    }
+
+    /**
+     * History older than a full cache. The first time, the cursor before the oldest cached
+     * entry is found by paging from the newest message (the cache cap was reached by a sync,
+     * which only keeps the newest entries).
+     */
+    private suspend fun olderBeyondCache(sessionId: String, key: Pair<String, String>, cached: List<CachedEntry>): List<Message>? {
+        beyondCache[key]?.let { beyond ->
+            val cursor = beyond.cursor ?: return null
+            val page = page(sessionId, PAGE_SIZE, cursor)
+            beyondCache[key] = Beyond(page.cursor.next.takeIf { page.data.receivedCount == PAGE_SIZE })
+            media.settle()
+            return page.data.asReversed().map { it.toStored() }.toTranscript()
+        }
+        val oldestCached = cached.firstOrNull()?.id ?: return null
+        var cursor: String? = null
+        repeat(cached.size / PAGE_SIZE + 2) {
+            val page = page(sessionId, PAGE_SIZE, cursor)
+            val more = page.data.receivedCount == PAGE_SIZE && page.cursor.next != null
+            val newestFirst = page.data.map { it.toStored() }
+            val index = newestFirst.indexOfFirst { it.id == oldestCached }
+            if (index >= 0) {
+                beyondCache[key] = Beyond(page.cursor.next.takeIf { more })
+                media.settle()
+                return newestFirst.drop(index + 1).asReversed().toTranscript()
+            }
+            if (!more) return null
+            cursor = page.cursor.next
+        }
+        return null
+    }
+
+    /** Where history older than a full cache continues; a null [cursor] means it is complete. */
+    private class Beyond(val cursor: String?)
+
+    /**
+     * Stores the last [lastMessages] of sessions that have less than that cached (and are not
+     * complete), so they open with content.
+     */
+    override suspend fun prefetch(sessionIds: List<String>, lastMessages: Int) {
+        val serverId = resultOf { clients.activeProfile().id }.getOrNull() ?: return
+        for (sessionId in sessionIds) {
+            resultOf {
+                val sync = syncOf(serverId, sessionId)
+                sync.newer.withLock newer@{
+                    val (stored, version) = sync.read(serverId, sessionId)
+                    val complete = stored.entries.isNotEmpty() && stored.olderCursor == null
+                    if (stored.entries.size >= lastMessages || complete) return@newer
+                    val page = page(sessionId, lastMessages)
+                    val next = page.cursor.next.takeIf { page.data.receivedCount == lastMessages }
+                    sync.store.withLock store@{
+                        // Older pages were stored meanwhile: the cache already has more than this.
+                        if (sync.writes != version) return@store
+                        cache.write(serverId, sessionId, null, page.data.asReversed().map { it.toStored() }.toEntries(), next, maxMessages)
+                        sync.writes++
+                    }
+                    media.settle()
+                }
+            }
+        }
+    }
+
+    private class Stored(val id: String, val json: String, val info: SessionMessageInfo)
+
+    /**
+     * [anchor] is the newest cached message found again, null when none was; [olderCursor]
+     * then continues before [newestFirst].
+     */
+    private class Fetched(val newestFirst: List<Stored>, val anchor: String?, val olderCursor: String? = null)
+
+    /**
+     * Pages newest-first (the server default). Without [known] messages only the newest page is
+     * read; otherwise paging continues until one of them or the history cap.
+     */
+    private suspend fun fetchNewer(sessionId: String, known: Set<String>): Fetched {
+        val newestFirst = mutableListOf<Stored>()
+        var cursor: String? = null
+        var pageSize = NEWEST_PAGE_SIZE
+        var more: Boolean
+        do {
+            val page = page(sessionId, pageSize, cursor)
+            for (info in page.data) {
+                val stored = info.toStored()
+                if (stored.id in known) return Fetched(newestFirst, anchor = stored.id)
+                newestFirst += stored
+            }
+            cursor = page.cursor.next
+            more = page.data.receivedCount == pageSize && cursor != null
+            pageSize = PAGE_SIZE
+        } while (known.isNotEmpty() && more && newestFirst.size < maxMessages)
+        return Fetched(newestFirst, anchor = null, olderCursor = cursor.takeIf { more })
+    }
+
+    /** A message page, newest first unless [order] says otherwise, its images moved to [media]. */
+    private suspend fun page(
+        sessionId: String,
+        limit: Int,
+        cursor: String? = null,
+        order: SessionApi.OrderSessionMessageList? = null,
+        type: SessionApi.TypeSessionMessageList? = null,
+    ) = clients.active().messagePage(sessionId, media, limit, cursor, order, type)
+
+    private fun SessionMessageInfo.toStored(): Stored = MessageCodec.encode(this).let { Stored(it.id, it.json, this) }
+
+    private fun List<Stored>.toEntries(): List<CachedEntry> = map { CachedEntry(it.id, it.json) }
+
+    /** Null when any entry no longer decodes; the caller then starts the cache over. */
+    private fun List<CachedEntry>.decodeOrNull(): List<Stored>? = map { entry ->
+        Stored(entry.id, entry.json, MessageCodec.decode(entry.json) ?: return null)
+    }
+
+    private suspend fun List<Stored>.toTranscript(): List<Message> = mapNotNull { it.info.toDomain() }.resolveMedia()
+
+    /** Points the messages at their cached media files, marking those as just used. */
+    private suspend fun List<Message>.resolveMedia(): List<Message> {
+        val names = flatMap { it.cachedMediaNames() }
+        if (names.isEmpty()) return this
+        val paths = media.resolve(names)
+        return map { it.withMediaPaths(paths) }
+    }
+
+    override suspend fun prompt(
+        sessionId: String,
+        text: String,
+        delivery: PromptDelivery,
+        attachments: List<PromptAttachment>,
+    ): Result<Unit> = resultOf {
+        val api = clients.active().sessions
+        val request = SessionPromptRequest(text = text, files = attachments.toApi(text), delivery = delivery.toApi())
+        awaitSuccess { api.sessionPrompt(sessionId, request) }
+    }
+
+    override suspend fun command(
+        sessionId: String,
+        name: String,
+        arguments: String,
+        delivery: PromptDelivery,
+        attachments: List<PromptAttachment>,
+    ): Result<Unit> = resultOf {
+        val api = clients.active().sessions
+        val request = SessionCommandRequest(
+            name = name,
+            text = arguments,
+            files = attachments.toApi(arguments),
+            delivery = delivery.toApi(),
+        )
+        awaitSuccess { api.sessionCommand(sessionId, request) }
+    }
+
+    /**
+     * The server answers once the command exits. A command that outlasts the read timeout is
+     * not stopped by it: the server keeps it running and the transcript shows its output.
+     */
+    override suspend fun shellOutput(directory: String, shellId: String, cursor: Long): Result<ShellOutput> = resultOf {
+        val api = clients.active().shells
+        val page = awaitBody { api.shellOutput(shellId, locationDirectory = directory, cursor = cursor.toString()) }.data
+        ShellOutput(page.output.orEmpty(), page.cursor)
+    }
+
+    override suspend fun runningShells(directory: String): Result<List<RunningCommand>> = resultOf {
+        val api = clients.active().shells
+        awaitBody { api.shellList(locationDirectory = directory) }.data.map { shell ->
+            RunningCommand(
+                id = shell.id,
+                command = shell.command.orEmpty(),
+                directory = directory,
+                startedAt = shell.time.started.toLong(),
+                sessionId = (shell.metadata["sessionID"] as? JsonPrimitive)?.contentOrNull,
+            )
+        }
+    }
+
+    override fun serverClockOffsetMs(): Long = if (clients.activeIdOrNull() == null) 0L else clients.active().clock.offsetMs
+
+    override suspend fun stopShell(directory: String, shellId: String): Result<Unit> = resultOf {
+        val api = clients.active().shells
+        awaitSuccess { api.shellRemove(shellId, locationDirectory = directory) }
+    }
+
+    override suspend fun shellTail(directory: String, shellId: String): Result<String> = resultOf {
+        val api = clients.active().shells
+        val size = awaitBody { api.shellOutput(shellId, locationDirectory = directory, limit = "1") }.data.propertySize
+        awaitBody {
+            api.shellOutput(shellId, locationDirectory = directory, cursor = (size - 8_192).coerceAtLeast(0).toString(), limit = "8192")
+        }.data.output.orEmpty().lineSequence().toList().takeLast(12).joinToString("\n")
+    }
+
+    override suspend fun shell(sessionId: String, command: String): Result<Unit> = resultOf {
+        val api = clients.active().sessions
+        try {
+            awaitSuccess { api.sessionShell(sessionId, SessionShellRequest(command = command)) }
+        } catch (e: OpenCodeError.Unreachable) {
+            if (!e.isTimeout) throw e
+        }
+    }
+
+    override suspend fun reloadServer(): Result<Unit> = resultOf {
+        val api = clients.active().locations
+        awaitSuccess { api.locationReload() }
+    }
+
+    override suspend fun serverPid(): Result<Long> = resultOf {
+        val api = clients.active().server
+        awaitBody { api.serverInfo() }.pid
+    }
+
+    override suspend fun restartServer(directory: String): Result<Unit> = resultOf {
+        val api = clients.active().shells
+        val folder = directory.ifBlank { null }
+        awaitSuccess { api.shellCreate(ShellCreateRequest(command = RESTART_SCRIPT, cwd = folder, timeout = 10_000), folder) }
+    }
+
+    override suspend fun inbox(sessionId: String): Result<List<QueuedPrompt>> = resultOf {
+        val api = clients.active().sessions
+        awaitBody { api.sessionInboxList(sessionId) }.data.mapNotNull { it.toQueuedPrompt() }
+    }
+
+    override suspend fun cancelQueued(sessionId: String, inboxId: String): Result<Unit> = resultOf {
+        val api = clients.active().sessions
+        awaitSuccess { api.sessionInboxCancel(sessionId, inboxId) }
+    }
+
+    override suspend fun steerQueued(sessionId: String, inboxId: String): Result<Unit> = resultOf {
+        val api = clients.active().sessions
+        awaitSuccess { api.sessionInboxUpdate(sessionId, inboxId, SessionInboxUpdateRequest(SessionInboxDelivery.STEER)) }
+    }
+
+    override suspend fun interrupt(sessionId: String): Result<Unit> = resultOf {
+        val api = clients.active().sessions
+        awaitSuccess { api.sessionInterrupt(sessionId) }
+    }
+
+    override suspend fun background(sessionId: String): Result<Unit> = resultOf {
+        val api = clients.active().sessions
+        awaitSuccess { api.sessionBackground(sessionId) }
+    }
+
+    override suspend fun compact(sessionId: String): Result<Unit> = resultOf {
+        val api = clients.active().sessions
+        awaitSuccess { api.sessionCompact(sessionId, SessionCompactRequest()) }
+    }
+
+    override suspend fun awaitIdle(sessionId: String): Result<Unit> = resultOf {
+        val api = clients.active().sessions
+        awaitSuccess { api.experimentalSessionWait(sessionId) }
+    }
+
+    override suspend fun forms(sessionId: String): Result<List<Form>> = resultOf {
+        val api = clients.active().sessions
+        awaitBody { api.sessionFormList(sessionId) }.data.map { it.toDomain() }
+    }
+
+    override suspend fun replyForm(sessionId: String, formId: String, answers: Map<String, FormAnswer>): Result<Unit> = resultOf {
+        val api = clients.active().sessions
+        awaitSuccess { api.sessionFormReply(sessionId, formId, FormReply(answers.mapValues { it.value.toJson() })) }
+    }
+
+    override suspend fun cancelForm(sessionId: String, formId: String): Result<Unit> = resultOf {
+        val api = clients.active().sessions
+        awaitSuccess { api.sessionFormCancel(sessionId, formId) }
+    }
+
+    override suspend fun revert(sessionId: String, messageId: String): Result<Unit> = resultOf {
+        val api = clients.active().sessions
+        awaitSuccess { api.sessionRevertStage(sessionId, SessionRevertStageRequest(messageID = messageId)) }
+    }
+
+    /** Message ids sort by creation, so the prompts are paged newest first until one is older. */
+    override suspend fun previousPrompt(sessionId: String, beforeMessageId: String?): Result<Message.User?> = resultOf {
+        var cursor: String? = null
+        repeat(MAX_PROMPT_PAGES) {
+            val page = page(sessionId, PROMPT_PAGE_SIZE, cursor, SessionApi.OrderSessionMessageList.DESC, SessionApi.TypeSessionMessageList.USER)
+            media.settle()
+            page.data.mapNotNull { it.toDomain() as? Message.User }
+                .firstOrNull { beforeMessageId == null || it.id < beforeMessageId }
+                ?.let { return@resultOf listOf(it).resolveMedia().single() as Message.User }
+            cursor = page.cursor.next.takeIf { page.data.receivedCount == PROMPT_PAGE_SIZE } ?: return@resultOf null
+        }
+        null
+    }
+
+    override suspend fun clearRevert(sessionId: String): Result<Unit> = resultOf {
+        val api = clients.active().sessions
+        awaitSuccess { api.sessionRevertClear(sessionId) }
+    }
+
+    override suspend fun commitRevert(sessionId: String): Result<Unit> = resultOf {
+        val api = clients.active().sessions
+        awaitSuccess { api.sessionRevertCommit(sessionId) }
+    }
+
+    /**
+     * The newest turn is the server default; the whole session runs from the turn of the first
+     * prompt through that of the last one.
+     */
+    override suspend fun changes(sessionId: String, scope: ChangesScope): Result<List<FileDiff>> = resultOf {
+        val api = clients.active().sessions
+        val range = when (scope) {
+            ChangesScope.Session -> {
+                val first = firstUserMessage(sessionId, SessionApi.OrderSessionMessageList.ASC) ?: return@resultOf emptyList()
+                first to firstUserMessage(sessionId, SessionApi.OrderSessionMessageList.DESC)
+            }
+            ChangesScope.LastTurn -> null
+            // The folder is not the session's: VcsRepository.workingChanges reads it.
+            ChangesScope.Folder -> throw IllegalArgumentException("Folder changes are read from the VCS")
+        }
+        awaitBody { api.sessionDiff(sessionId, from = range?.first, to = range?.second, context = DIFF_CONTEXT_LINES.toString()) }
+            .data.map { it.toDomain() }
+    }
+
+    private suspend fun firstUserMessage(sessionId: String, order: SessionApi.OrderSessionMessageList): String? {
+        val page = page(sessionId, 1, order = order, type = SessionApi.TypeSessionMessageList.USER)
+        media.settle()
+        return page.data.firstOrNull()?.toDomain()?.id
+    }
+
+    private fun PromptDelivery.toApi(): SessionInboxDelivery = when (this) {
+        PromptDelivery.Steer -> SessionInboxDelivery.STEER
+        PromptDelivery.Queue -> SessionInboxDelivery.QUEUE
+    }
+
+    override suspend fun switchAgent(sessionId: String, agent: String): Result<Unit> = resultOf {
+        val api = clients.active().sessions
+        awaitSuccess { api.sessionSwitchAgent(sessionId, SessionSwitchAgentRequest(agent)) }
+    }
+
+    override suspend fun switchModel(sessionId: String, model: ModelRef): Result<Unit> = resultOf {
+        val api = clients.active().sessions
+        awaitSuccess { api.sessionSwitchModel(sessionId, SessionSwitchModelRequest(model.toApi())) }
+    }
+
+    override suspend fun permissions(sessionId: String): Result<List<PermissionRequest>> = resultOf {
+        val api = clients.active().permissions
+        awaitBody { api.sessionPermissionList(sessionId) }.data.map { it.toDomain() }
+    }
+
+    override suspend fun replyPermission(
+        sessionId: String,
+        requestId: String,
+        decision: PermissionDecision,
+        message: String?,
+    ): Result<Unit> = resultOf {
+        val api = clients.active().permissions
+        val reply = when (decision) {
+            PermissionDecision.Once -> PermissionReply.ONCE
+            PermissionDecision.Always -> PermissionReply.ALWAYS
+            PermissionDecision.Reject -> PermissionReply.REJECT
+        }
+        awaitSuccess {
+            api.sessionPermissionReply(sessionId, requestId, SessionPermissionReplyRequest(reply, message?.takeIf { it.isNotBlank() }))
+        }
+    }
+
+    private companion object {
+        /** Server maximum for one message page. */
+        const val PAGE_SIZE = 200
+
+        /** First page of every sync: enough to fill the screen, and usually all that is new. */
+        const val NEWEST_PAGE_SIZE = 50
+
+        /** Unchanged lines around each hunk; without them the server sends whole files. */
+        const val DIFF_CONTEXT_LINES = 3
+
+        const val PROMPT_PAGE_SIZE = 50
+        const val MAX_PROMPT_PAGES = 20
+
+        /** The server's own limit for media a tool reads (`MAX_MEDIA_INGEST_BYTES`). */
+        const val MAX_TOOL_FILE_BYTES = 20L * 1024 * 1024
+
+        /** Images read by path, as the file viewer reads them. */
+        const val MAX_SERVER_IMAGE_BYTES = 8 * 1024 * 1024
+
+        /**
+         * Finds the `opencode serve` binary by walking up from the shell's parent (the PTY helper
+         * sits in between), then restarts the service detached so it survives the server exiting.
+         * `§` stands for `$`, which Kotlin raw strings would read as a template.
+         */
+        val RESTART_SCRIPT = """
+            OC=""; p=§PPID
+            while [ -z "§OC" ] && [ -n "§p" ] && [ "§p" -gt 1 ]; do
+              if tr "\0" " " < /proc/§p/cmdline 2>/dev/null | grep -q " serve"; then
+                exe=§(readlink -f /proc/§p/exe)
+                case "§(basename "§exe")" in
+                  node|nodejs|bun) OC=§(tr "\0" "\n" < /proc/§p/cmdline | sed -n 2p) ;;
+                  *) OC="§exe" ;;
+                esac
+              fi
+              p=§(awk '{print §4}' /proc/§p/stat 2>/dev/null)
+            done
+            [ -n "§OC" ] || OC=§(command -v opencode)
+            echo "using: §OC" > /tmp/opencode-restart.log
+            setsid nohup sh -c "sleep 1; '§OC' service restart" >> /tmp/opencode-restart.log 2>&1 < /dev/null &
+        """.trimIndent().replace('§', '$')
+    }
+}

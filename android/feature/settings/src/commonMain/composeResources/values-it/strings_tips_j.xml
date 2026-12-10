@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tips_j_sessions_bulk_title">Azioni in blocco sulle sessioni</string>
+    <string name="tips_j_sessions_bulk_body">Tieni premuta una sessione per selezionarla, poi tocca altre righe. Fissale, mettile in silenzio o riattivale, archiviale, segnale come lette o non lette o eliminane più insieme; rinomina quando ne hai selezionata una sola. Indietro esce dalla selezione. Le marcature di non letta restano su questo dispositivo.</string>
+    <string name="tips_j_sessions_bulk_demo">Una sessione viene tenuta premuta; due righe sono selezionate e il menu le elimina dopo una conferma.</string>
+    <string name="tips_j_hide_keyboard_title">Chiudi la tastiera dopo l'invio</string>
+    <string name="tips_j_hide_keyboard_body">Attiva Chiudi la tastiera dopo l'invio in Impostazioni → Riquadro di scrittura: appena un messaggio viene inviato, la tastiera si chiude così puoi leggere la risposta mentre arriva. Tocca il riquadro di scrittura per scrivere di nuovo. Se l'invio fallisce, testo e tastiera restano.</string>
+    <string name="tips_j_hide_keyboard_demo">Un prompt viene scritto e inviato; la tastiera scivola via e la risposta arriva in streaming su tutta la chat.</string>
+    <string name="tips_j_hide_keyboard_prompt">Perché la build fallisce?</string>
+    <string name="tips_j_hide_keyboard_answer">Il test **ParserTest** si aspetta una newline finale. L'ho aggiunta a `fixtures/input.txt` e la build di nuovo passa.</string>
+    <string name="tips_j_ios_demo_title">La demo offline su iPhone e iPad</string>
+    <string name="tips_j_ios_demo_body">Anche su iPhone e iPad, tocca Prova senza server nella schermata Connetti per esplorare sessioni di esempio e risposte predefinite. Nulla lascia il tuo dispositivo.</string>
+    <string name="tips_j_app_lock_title">Blocca l'app con il volto o l'impronta</string>
+    <string name="tips_j_app_lock_body">Attiva Blocco app in Impostazioni → Sicurezza: OpenCode chiede il tuo volto, un'impronta o il codice del dispositivo prima di mostrare le tue sessioni. Scegli quando chiede di nuovo: quando esci dall'app e quando spegni lo schermo, subito o dopo alcuni minuti. Sulle reti Wi-Fi fidate, o con il server sulla rete locale, si apre senza chiedere.</string>
+    <string name="tips_j_app_lock_demo">L'app torna bloccata; Sblocca apre la richiesta di sistema e un'impronta mostra di nuovo le sessioni.</string>
+    <string name="tips_j_image_actions_title">Copia e condividi le immagini della chat</string>
+    <string name="tips_j_image_actions_body">Tieni premuta un'immagine nella chat per selezionarla, poi tocca altre immagini, anche di altri messaggi o strumenti, e condividile insieme. Seleziona tutto sceglie ogni immagine della chat; Copia funziona quando è selezionata una sola immagine.</string>
+    <string name="tips_j_compact_search_title">Ricerca compatta delle sessioni</string>
+    <string name="tips_j_compact_search_body">Tocca la lente accanto a Impostazioni per cercare. Il testo della ricerca rimane visibile mentre scorri i risultati e i filtri sono sempre disponibili nella barra in alto.</string>
+    <string name="tips_j_compact_search_demo">Viene toccata la lente nella barra in alto; si apre il campo di ricerca e scrivendo checkout resta solo la sessione corrispondente.</string>
+    <string name="tips_j_compact_search_placeholder">Cerca sessioni</string>
+    <string name="tips_j_undo_keyboard_title">Tastiera chiusa dopo Annulla</string>
+    <string name="tips_j_undo_keyboard_body">Annulla rimette il prompt nel riquadro di scrittura e apre la tastiera, così puoi modificarlo e inviarlo di nuovo. Disattiva Apri la tastiera dopo Annulla in Impostazioni → Riquadro di scrittura quando annulli solo per ripristinare le modifiche o per leggere la chat: il prompt resta comunque nel riquadro di scrittura, con la tastiera chiusa.</string>
+    <string name="tips_j_undo_keyboard_demo">Un messaggio viene annullato; il suo prompt torna nel riquadro di scrittura mentre la tastiera resta chiusa e la chat occupa tutto lo schermo.</string>
+    <string name="tips_j_undo_keyboard_undo">Annulla da qui</string>
+</resources>

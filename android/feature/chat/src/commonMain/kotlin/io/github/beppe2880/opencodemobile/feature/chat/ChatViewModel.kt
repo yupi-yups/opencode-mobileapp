@@ -1,0 +1,2550 @@
+package io.github.beppe2880.opencodemobile.feature.chat
+
+import androidx.lifecycle.viewModelScope
+import io.github.beppe2880.opencodemobile.core.domain.CachedMedia
+import io.github.beppe2880.opencodemobile.core.domain.CatalogRepository
+import io.github.beppe2880.opencodemobile.core.domain.ChangesScope
+import io.github.beppe2880.opencodemobile.core.domain.ChatHeaderLine
+import io.github.beppe2880.opencodemobile.core.domain.ChatRepository
+import io.github.beppe2880.opencodemobile.core.domain.ChatSwipe
+import io.github.beppe2880.opencodemobile.core.domain.ConnectionState
+import io.github.beppe2880.opencodemobile.core.domain.DraftRepository
+import io.github.beppe2880.opencodemobile.core.domain.EventRepository
+import io.github.beppe2880.opencodemobile.core.domain.Form
+import io.github.beppe2880.opencodemobile.core.domain.ImageAttachment
+import io.github.beppe2880.opencodemobile.core.domain.McpRepository
+import io.github.beppe2880.opencodemobile.core.domain.Message
+import io.github.beppe2880.opencodemobile.core.domain.ModelRef
+import io.github.beppe2880.opencodemobile.core.domain.MutedSessionRepository
+import io.github.beppe2880.opencodemobile.core.domain.NewChatModel
+import io.github.beppe2880.opencodemobile.core.domain.NoticeKind
+import io.github.beppe2880.opencodemobile.core.domain.Part
+import io.github.beppe2880.opencodemobile.core.domain.PermissionDecision
+import io.github.beppe2880.opencodemobile.core.domain.PinnedSessionRepository
+import io.github.beppe2880.opencodemobile.core.domain.PromptAttachment
+import io.github.beppe2880.opencodemobile.core.domain.PromptDelivery
+import io.github.beppe2880.opencodemobile.core.domain.QueuedPrompt
+import io.github.beppe2880.opencodemobile.core.domain.RECENT_MODELS
+import io.github.beppe2880.opencodemobile.core.domain.RecentModelRepository
+import io.github.beppe2880.opencodemobile.core.domain.RunningWork
+import io.github.beppe2880.opencodemobile.core.domain.RunningWorkLoader
+import io.github.beppe2880.opencodemobile.core.domain.SelectionApply
+import io.github.beppe2880.opencodemobile.core.domain.ServerEvent
+import io.github.beppe2880.opencodemobile.core.domain.SessionExportProgress
+import io.github.beppe2880.opencodemobile.core.domain.SessionExportStage
+import io.github.beppe2880.opencodemobile.core.domain.SessionRepository
+import io.github.beppe2880.opencodemobile.core.domain.SettingsRepository
+import io.github.beppe2880.opencodemobile.core.domain.ShareRepository
+import io.github.beppe2880.opencodemobile.core.domain.ToolStatus
+import io.github.beppe2880.opencodemobile.core.domain.TranscriptReducer
+import io.github.beppe2880.opencodemobile.core.domain.UnreadSessionRepository
+import io.github.beppe2880.opencodemobile.core.domain.VcsBranch
+import io.github.beppe2880.opencodemobile.core.domain.VcsRepository
+import io.github.beppe2880.opencodemobile.core.domain.initialAnswers
+import io.github.beppe2880.opencodemobile.core.domain.isComplete
+import io.github.beppe2880.opencodemobile.core.domain.newChatAgent
+import io.github.beppe2880.opencodemobile.core.domain.newChatModel
+import io.github.beppe2880.opencodemobile.core.domain.recentModels
+import io.github.beppe2880.opencodemobile.core.domain.reply
+import io.github.beppe2880.opencodemobile.core.domain.shellOwners
+import io.github.beppe2880.opencodemobile.core.mvi.BaseViewModel
+import io.github.beppe2880.opencodemobile.core.ui.components.selectablePrimary
+import io.github.beppe2880.opencodemobile.core.ui.text.UiText
+import io.github.beppe2880.opencodemobile.core.ui.text.toUiText
+import io.github.beppe2880.opencodemobile.feature.chat.resources.Res
+import io.github.beppe2880.opencodemobile.feature.chat.resources.chat_reloaded
+import io.github.beppe2880.opencodemobile.feature.chat.resources.chat_reloading
+import io.github.beppe2880.opencodemobile.feature.chat.resources.chat_restart_timeout
+import io.github.beppe2880.opencodemobile.feature.chat.resources.chat_restarted
+import io.github.beppe2880.opencodemobile.feature.chat.resources.chat_restarting
+import io.github.beppe2880.opencodemobile.feature.chat.resources.chat_attachment_failed
+import io.github.beppe2880.opencodemobile.feature.chat.resources.chat_attachments_limit
+import io.github.beppe2880.opencodemobile.feature.chat.resources.chat_btw_text_only
+import io.github.beppe2880.opencodemobile.feature.chat.resources.chat_export_failed
+import io.github.beppe2880.opencodemobile.feature.chat.resources.chat_image_export_failed
+import io.github.beppe2880.opencodemobile.feature.chat.resources.chat_image_skipped
+import io.github.beppe2880.opencodemobile.feature.chat.resources.chat_nothing_to_redo
+import io.github.beppe2880.opencodemobile.feature.chat.resources.chat_nothing_to_undo
+import io.github.beppe2880.opencodemobile.feature.chat.resources.chat_paste_no_image
+import io.github.beppe2880.opencodemobile.feature.chat.resources.chat_running_stop_agents_failed
+import io.github.beppe2880.opencodemobile.feature.chat.resources.chat_running_stop_commands_failed
+import io.github.beppe2880.opencodemobile.feature.chat.resources.chat_session_deleted
+import io.github.beppe2880.opencodemobile.feature.chat.resources.chat_worktrees_move_queued
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.jetbrains.compose.resources.PluralStringResource
+import kotlin.time.Clock
+
+class ChatViewModel(
+    private val sessionId: String,
+    private val sessions: SessionRepository,
+    private val chat: ChatRepository,
+    private val catalog: CatalogRepository,
+    private val events: EventRepository,
+    private val settings: SettingsRepository,
+    private val drafts: DraftRepository,
+    private val images: ImageMemory,
+    private val scroll: ScrollMemory,
+    private val mcps: McpRepository,
+    private val recents: RecentModelRepository,
+    private val vcs: VcsRepository,
+    private val shares: ShareRepository,
+    private val pins: PinnedSessionRepository,
+    private val mutes: MutedSessionRepository,
+    private val unreadStore: UnreadSessionRepository,
+    private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    private val btwMemory: BtwMemory,
+    internal val serverId: String = "",
+    private val exportDispatcher: CoroutineDispatcher = Dispatchers.Default,
+) : BaseViewModel<ChatState, ChatEvent, ChatEffect>(
+    ChatState(sessionId = sessionId, savedScroll = scroll.get(sessionId), btw = btwMemory.get(serverId, sessionId)),
+) {
+
+    private var messages: List<Message> = emptyList()
+    private var showReasoning: Boolean = settings.settings.value.showReasoning
+    private var groupActivity: Boolean = settings.settings.value.groupActivity
+    private var groupThoughts: Boolean = settings.settings.value.groupThoughts
+    private var reloadJob: Job? = null
+    private var olderJob: Job? = null
+
+    /** The cached history ended before the first sync; the sync may start the cache over. */
+    private var olderEndedBeforeSync = false
+
+    /** Fetches of the open viewer's missing images, by message or tool call. */
+    private val previewJobs = mutableMapOf<String, Job>()
+
+    /** Where each image of the open viewer comes from, in the same order. */
+    private var previewSources: List<PreviewSource> = emptyList()
+
+    /** The image last added to the selection, where the selection viewer opens. */
+    private var lastSelectedImage: ChatImageRef? = null
+    private var workPoll: Job? = null
+    private var workVisible = false
+    private var workJob: Job? = null
+    private var workEventJob: Job? = null
+    private val runningWork = RunningWorkLoader(sessions, chat)
+    private val commandStops = mutableMapOf<String, Job>()
+    private val agentStops = mutableMapOf<String, Job>()
+    private var confirmStop: Boolean = settings.settings.value.confirmStopCommand
+
+    /** Messages whose images were requested in this chat; a failure is retried on reopen. */
+    private val imageRequests = HashSet<String>()
+
+    /**
+     * Images of prompts sent from here, by the server id of the prompt, shown in its place until
+     * the server's copy has its own: it may come without them for a while ([withSentImages]).
+     */
+    private val sentImages = HashMap<String, List<ImageAttachment>>()
+
+    /** Tool calls whose files were requested in this chat ([ToolMedia.fetchKey]). */
+    private val toolMediaRequests = HashSet<String>()
+    private var suggestJob: Job? = null
+    private var changesJob: Job? = null
+    private var queueJob: Job? = null
+    private var mcpJob: Job? = null
+    private var branchJob: Job? = null
+    private var changedJob: Job? = null
+    private var catalogJob: Job? = null
+    private var serverJob: Job? = null
+    private var locationRevision = 0
+    private val changingMcps = mutableSetOf<String>()
+
+    /** Models of the most recently updated sessions, across every project. */
+    private var recentFromSessions: List<ModelRef> = emptyList()
+
+    /** The session's agent and model as the server last reported them. */
+    private var sessionAgent: String? = null
+    private var sessionModel: ModelRef? = null
+
+    /**
+     * Picked in the composer but not sent to the server yet ([SelectionApply.NextMessage]):
+     * applied right before the next prompt. Null when it matches the session.
+     */
+    private var pendingAgent: String? = null
+    private var pendingModel: ModelRef? = null
+
+    /** [pendingModel] was picked by the user rather than taken from the picked agent's configuration. */
+    private var modelPicked = false
+    private var selectionApply: SelectionApply = settings.settings.value.selectionApply
+
+    /** Completed compactions when `/compact` was requested; null when none is pending. */
+    private var compactRequestedWith: Int? = null
+
+    /** Keys of [BackgroundableWork] already sent to the background, so the hint hides at once. */
+    private val movedToBackground = mutableSetOf<String>()
+
+    /** What running shell tools have printed so far, by call id, and the jobs reading it. */
+    private val liveOutput = HashMap<String, String>()
+    private val liveJobs = HashMap<String, Job>()
+
+    /** Shell of each followed tool, by call id: kept across reloads, which drop it from the metadata. */
+    private val toolShells = HashMap<String, String>()
+    private var liveOutputIntervalMs: Long = settings.settings.value.liveOutputIntervalMs
+
+    private var headerLine: ChatHeaderLine = settings.settings.value.chatHeaderLine
+
+    // Keep the existing persisted preference; the branch header itself now opens worktrees.
+    private var defaultDiffScope: ChangesScope = settings.settings.value.headerOpens
+
+    /** The header line shows the branch and the changed files, which are then kept up to date. */
+    private val vcsInHeader: Boolean get() = headerLine != ChatHeaderLine.Folder
+
+    /** Whether the project is in a repository; null until known. */
+    private var inRepository: Boolean? = null
+    private var branch: VcsBranch? = null
+    private var changedFiles: Int = 0
+
+    /** Shell readers wait on it before every read, so a hidden chat makes no output requests. */
+    private val chatVisible = MutableStateFlow(true)
+
+    /** First message of a staged revert; it and everything after are hidden. */
+    private var revertMessageId: String? = null
+    private var localIds = 0
+
+    /** The session's idle and viewed watermarks as last loaded; the viewed one is reported once. */
+    private var sessionIdleAt: Long? = null
+    private var sessionViewedAt: Long? = null
+    private var reportedViewedAt: Long? = null
+
+    /** A delete was started here: the server's deleted event must not add a message. */
+    private var deleteRequested = false
+
+    /** The chat already left after deletion: the REST result and the event leave only once. */
+    private var sessionDeleted = false
+
+    init {
+        viewModelScope.launch {
+            mutes.muted.collect { ids -> updateState { it.copy(muted = sessionId in ids) } }
+        }
+        // Header from the session list, so the title shows before anything loads.
+        sessions.cached(sessionId)?.let { s ->
+            revertMessageId = s.revertMessageId
+            updateState { it.copy(title = s.title, directory = s.directory, projectId = s.projectId, archived = s.archivedAt != null) }
+            sessionSelection(s.agent, s.model)
+        }
+        drafts.load(sessionId).takeIf { it.isNotEmpty() }?.let { text -> updateState { it.copy(draft = text) } }
+        updateState { it.copy(previousSession = neighbor(-1), nextSession = neighbor(+1), pinned = sessionId in pins.pinned()) }
+        viewModelScope.launch {
+            // Also pinned or unpinned from the session list while this chat is open beside it.
+            pins.changes.collect { updateState { it.copy(pinned = sessionId in pins.pinned()) } }
+        }
+        viewModelScope.launch {
+            val supported = sessions.archiveSupported()
+            updateState { it.copy(archiveSupported = supported) }
+        }
+        viewModelScope.launch {
+            // Every change of the composer text (typing, send, revert, picked mention) is kept.
+            state.map { it.draft }.distinctUntilChanged().collect { drafts.save(sessionId, it) }
+        }
+        viewModelScope.launch {
+            btwMemory.observe(serverId, sessionId).collect { btw -> updateState { it.copy(btw = btw) } }
+        }
+        viewModelScope.launch {
+            settings.settings.collect { s ->
+                showReasoning = s.showReasoning
+                liveOutputIntervalMs = s.liveOutputIntervalMs
+                groupActivity = s.groupActivity
+                groupThoughts = s.groupThoughts
+                selectionApply = s.selectionApply
+                confirmStop = s.confirmStopCommand
+                val vcsTurnedOn = s.chatHeaderLine != ChatHeaderLine.Folder && !vcsInHeader
+                headerLine = s.chatHeaderLine
+                defaultDiffScope = s.headerOpens
+                if (vcsTurnedOn) refreshBranch()
+                updateState { it.withSettings(s) }
+                rebuild()
+            }
+        }
+        viewModelScope.launch { events.connection.collect { c -> updateState { it.copy(connection = c) } } }
+        viewModelScope.launch {
+            // Content shared from another app and sent to this chat: into the composer, to edit and send.
+            shares.pending.filter { it?.sessionId == sessionId }.collect {
+                val shared = shares.take(sessionId) ?: return@collect
+                updateState { s ->
+                    s.copy(
+                        draft = listOf(s.draft, shared.text).filter { it.isNotBlank() }.joinToString("\n\n"),
+                        attachments = (s.attachments + shared.attachments).distinctBy { it.uri },
+                    )
+                }
+            }
+        }
+        viewModelScope.launch { events.events.collect(::onServerEvent) }
+        loadAll()
+    }
+
+    override fun onEvent(event: ChatEvent) {
+        when (event) {
+            is ChatEvent.ExportSheet -> updateState { it.copy(exportOpen = event.open) }
+            is ChatEvent.SelectExportFormat -> if (!currentState.exporting) updateState { it.copy(exportFormat = event.format) }
+            is ChatEvent.Export -> exportSession(event.save)
+            ChatEvent.ExportReady -> updateState { it.copy(exporting = false, exportOpen = false) }
+            ChatEvent.ExportCancelled -> updateState { it.copy(exporting = false) }
+            is ChatEvent.ExportFileProgress -> if (currentState.exporting) {
+                val fraction = SessionExportProgress(SessionExportStage.Preparing, event.completed, event.total).fraction
+                updateState { it.copy(exportPhase = ExportPhase.PreparingFile, exportFraction = fraction) }
+            }
+            ChatEvent.ExportFailed -> {
+                updateState { it.copy(exporting = false) }
+                sendEffect(ChatEffect.ShowMessage(UiText.Resource(Res.string.chat_export_failed)))
+            }
+            is ChatEvent.SetMuted -> {
+                if (!event.untilFinished || (currentState.running && currentState.connection == ConnectionState.Connected)) {
+                    mutes.setMuted(sessionId, event.muted, if (event.untilFinished) sessionIdleAt ?: 0 else null)
+                }
+            }
+            ChatEvent.NewSession -> if (currentState.menuReady) newSession(currentState.draft)
+            ChatEvent.Undo -> if (currentState.historyReady) undo()
+            is ChatEvent.Visible -> {
+                workVisible = event.visible
+                restartRunningPoll()
+            }
+            is ChatEvent.RunningSheet -> {
+                updateState { it.copy(workOpen = event.open) }
+                restartRunningPoll()
+            }
+            ChatEvent.RefreshRunning -> refreshRunning()
+            is ChatEvent.StopCommand -> if (confirmStop) {
+                updateState { it.copy(confirmingStop = event.id) }
+            } else {
+                stopCommands(listOf(event.id))
+            }
+            ChatEvent.ConfirmStopCommand -> {
+                val id = currentState.confirmingStop
+                updateState { it.copy(confirmingStop = null) }
+                if (id != null) stopCommands(listOf(id))
+            }
+            ChatEvent.DismissStopCommand -> updateState { it.copy(confirmingStop = null) }
+            is ChatEvent.StopAgent -> if (confirmStop) {
+                updateState { it.copy(confirmingStopAgent = event.sessionId) }
+            } else {
+                stopAgents(listOf(event.sessionId))
+            }
+            ChatEvent.ConfirmStopAgent -> {
+                val id = currentState.confirmingStopAgent
+                updateState { it.copy(confirmingStopAgent = null) }
+                if (id != null) stopAgents(listOf(id))
+            }
+            ChatEvent.DismissStopAgent -> updateState { it.copy(confirmingStopAgent = null) }
+            is ChatEvent.StopAll -> updateState { it.copy(confirmingStopAll = event.target) }
+            ChatEvent.ConfirmStopAll -> {
+                val groups = when (val target = currentState.confirmingStopAll) {
+                    is StopAllTarget.Group -> listOf(target.group)
+                    StopAllTarget.Everything -> RunningGroup.entries
+                    null -> emptyList()
+                }
+                updateState { it.copy(confirmingStopAll = null) }
+                val work = currentState.work
+                // Only commands proven to belong to this session; unassigned ones keep their own Stop.
+                if (RunningGroup.Commands in groups) stopCommands(work.commands.map { it.id })
+                if (RunningGroup.Agents in groups) stopAgents(work.agents.map { it.session.id })
+            }
+            ChatEvent.DismissStopAll -> updateState { it.copy(confirmingStopAll = null) }
+            is ChatEvent.ShowRunningList -> {
+                updateState { s -> s.copy(runningPanel = if (s.runningChips) event.group?.let { RunningPanel(it) } else null) }
+                restartRunningPoll()
+            }
+            is ChatEvent.ShowRunningItem -> {
+                val entry = currentState.runningEntry(event.group, event.id) ?: return
+                updateState { it.copy(workOpen = false, runningPanel = RunningPanel(event.group, entry)) }
+                restartRunningPoll()
+            }
+            ChatEvent.CloseRunningItem -> {
+                updateState { it.copy(runningPanel = null) }
+                restartRunningPoll()
+            }
+            ChatEvent.Retry -> loadAll()
+            is ChatEvent.DraftChanged -> {
+                updateState { it.copy(draft = event.text) }
+                updateSuggestions(event.text)
+            }
+            is ChatEvent.Quote -> {
+                val draft = withQuote(currentState.draft, event.text)
+                if (draft != currentState.draft) {
+                    updateState { it.copy(draft = draft, composerFocus = it.composerFocus + 1) }
+                    updateSuggestions(draft)
+                }
+            }
+            is ChatEvent.DeliveryChanged -> updateState { it.copy(delivery = event.delivery) }
+            ChatEvent.Send -> send()
+            is ChatEvent.BtwMode -> updateState { it.copy(btwMode = event.selected) }
+            is ChatEvent.BtwOpen -> {
+                // Closing a side question that was never asked or typed leaves nothing behind.
+                if (!event.open && currentState.btw == BtwState()) {
+                    dismissBtw()
+                } else {
+                    updateState { it.copy(btwOpen = event.open) }
+                }
+            }
+            ChatEvent.DismissBtw -> dismissBtw()
+            is ChatEvent.BtwQuestion -> {
+                btwMemory.put(serverId, sessionId, BtwState(question = event.text))
+                updateState { it.copy(btw = btwMemory.get(serverId, sessionId)) }
+            }
+            ChatEvent.AskBtw -> askBtw(currentState.btw?.question.orEmpty())
+            ChatEvent.Stop -> stop()
+            ChatEvent.MoveToBackground -> moveToBackground()
+            ChatEvent.Compact -> compact()
+            is ChatEvent.OpenSession -> {
+                // Otherwise the running list is still open on return, and the first Back only closes it.
+                updateState { it.copy(workOpen = false, runningPanel = null) }
+                sendEffect(ChatEffect.OpenSession(event.sessionId))
+            }
+            is ChatEvent.OpenFile -> sendEffect(ChatEffect.OpenFile(currentState.directory, event.path))
+            is ChatEvent.SwitchSession -> if (currentState.swipe == ChatSwipe.SwitchChats) sendEffect(ChatEffect.SwitchSession(event.sessionId))
+            ChatEvent.LoadOlder -> loadOlder()
+            // Not part of the state: only read back when the chat opens again.
+            is ChatEvent.ScrollMoved -> scroll.put(sessionId, event.anchor)
+            is ChatEvent.Toggle -> updateState {
+                it.copy(toggled = if (event.key in it.toggled) it.toggled - event.key else it.toggled + event.key)
+            }
+            is ChatEvent.SetGroupExpanded -> updateState {
+                it.copy(groupExpansion = it.groupExpansion + (event.key to event.expanded))
+            }
+            is ChatEvent.SelectAgent -> selectAgent(event.agent)
+            is ChatEvent.ModelSheet -> updateState { it.copy(modelSheetOpen = event.open) }
+            is ChatEvent.SelectModel -> selectModel(event.model)
+            is ChatEvent.SelectVariant -> selectVariant(event.variant)
+            is ChatEvent.ReplyPermission -> reply(event.requestId, event.decision)
+            is ChatEvent.CollapsePermission -> updateState { s ->
+                s.copy(toggledPermissions = s.toggledPermissions.toggle(event.requestId, event.collapsed != s.permissionsCollapsedByDefault))
+            }
+            ChatEvent.Back -> sendEffect(ChatEffect.NavigateBack)
+            is ChatEvent.AddAttachments -> addAttachments(event.attachments)
+            is ChatEvent.ReadAttachments -> when (val result = event.result) {
+                is AttachmentReadResult.Success -> {
+                    if (result.skipped > 0) {
+                        sendEffect(ChatEffect.ShowMessage(UiText.Resource(Res.string.chat_attachment_failed)))
+                    }
+                    addAttachments(result.attachments)
+                }
+                AttachmentReadResult.Failed -> sendEffect(ChatEffect.ShowMessage(UiText.Resource(Res.string.chat_attachment_failed)))
+                AttachmentReadResult.NoImage -> sendEffect(ChatEffect.ShowMessage(UiText.Resource(Res.string.chat_paste_no_image)))
+            }
+            is ChatEvent.RemoveAttachment -> updateState { s -> s.copy(attachments = s.attachments.filterNot { it.uri == event.uri }) }
+            is ChatEvent.PreviewAttachment -> previewAttachment(event.uri)
+            is ChatEvent.OpenImage -> openImage(event.messageId, event.index)
+            is ChatEvent.OpenToolImage -> openToolImage(event.messageId, event.callId, event.index)
+            is ChatEvent.LoadToolMedia -> loadToolMedia(event.messageId, event.callId)
+            is ChatEvent.PreviewPage -> showPreviewPage(event.index)
+            ChatEvent.ClosePreview -> closePreview()
+            is ChatEvent.SelectImage ->
+                if (currentState.imageSelection == null) {
+                    lastSelectedImage = event.image
+                    updateState { it.copy(imageSelection = setOf(event.image)) }
+                } else {
+                    toggleImage(event.image)
+                }
+            is ChatEvent.ToggleImage -> toggleImage(event.image)
+            is ChatEvent.SelectAllImages -> updateState { s ->
+                val viewerImages = s.preview?.selectable ?: return@updateState s
+                s.selectImageGroup(viewerImages, event.all)
+            }
+            is ChatEvent.SelectMessageImages -> updateState { s ->
+                s.selectImageGroup(selectableImages(s.items).filter { it.messageId == event.messageId }, event.all)
+            }
+            ChatEvent.ExitImageSelection -> updateState { it.copy(imageSelection = null) }
+            ChatEvent.ViewSelectedImages -> viewSelectedImages()
+            is ChatEvent.ExportSelectedImages -> exportSelectedImages(event.mode)
+            is ChatEvent.ImagesExported -> {
+                updateState { it.copy(exportingImages = false, imageSelection = if (event.ok) null else it.imageSelection) }
+                // Done with the selection: a viewer opened on it closes with it.
+                if (event.ok && currentState.preview?.selectable != null) closePreview()
+                if (!event.ok) sendEffect(ChatEffect.ShowMessage(UiText.Resource(Res.string.chat_image_export_failed)))
+            }
+            is ChatEvent.PickSuggestion -> pickSuggestion(event.suggestion)
+            is ChatEvent.FormAnswerChanged -> updateState { s ->
+                s.copy(formAnswers = if (event.answer == null) s.formAnswers - event.key else s.formAnswers + (event.key to event.answer))
+            }
+            ChatEvent.SubmitForm -> submitForm()
+            ChatEvent.DismissForm -> dismissForm()
+            is ChatEvent.CollapseForm -> updateState { s ->
+                s.copy(toggledForms = s.toggledForms.toggle(event.formId, event.collapsed != s.questionsCollapsedByDefault))
+            }
+            is ChatEvent.Revert -> revert(event.messageId)
+            ChatEvent.RestoreRevert -> restoreRevert()
+            is ChatEvent.Fork -> fork(event.messageId)
+            ChatEvent.OpenChanges -> {
+                val openScope = currentState.changes?.scope
+                if (openScope == null && defaultDiffScope == ChangesScope.Folder && inRepository == null && currentState.directory.isNotEmpty()) {
+                    // The folder-only header does not probe Git until Diff is opened.
+                    refreshBranch(force = true, openPreferredDiff = true)
+                } else {
+                    loadChanges(openScope ?: preferredDiffScope())
+                    if (inRepository == null) refreshBranch(force = true)
+                }
+            }
+            is ChatEvent.MoveWorktree -> moveWorktree(event.directory)
+            is ChatEvent.SetPinned -> {
+                pins.setPinned(sessionId, event.pinned)
+                updateState { it.copy(pinned = sessionId in pins.pinned()) }
+            }
+            ChatEvent.RequestRename -> updateState { it.copy(renaming = true) }
+            is ChatEvent.ConfirmRename -> rename(event.title)
+            is ChatEvent.SetArchived -> setArchived(event.archived)
+            ChatEvent.RequestDelete -> updateState { it.copy(deleting = true) }
+            ChatEvent.ConfirmDelete -> delete()
+            ChatEvent.DismissDialog -> updateState { it.copy(renaming = false, deleting = false) }
+            ChatEvent.OpenProviders -> if (currentState.directory.isNotEmpty()) sendEffect(ChatEffect.OpenProviders)
+            ChatEvent.ProvidersConnected -> {
+                viewModelScope.launch {
+                    catalog.models(currentState.directory).onSuccess { models -> updateState { it.copy(models = models) } }
+                }
+            }
+            ChatEvent.OpenMcps -> {
+                updateState { it.copy(mcps = it.mcps ?: McpPanel(changing = changingMcps.toSet())) }
+                refreshMcps()
+            }
+            ChatEvent.RefreshMcps -> refreshMcps()
+            ChatEvent.CloseMcps -> {
+                mcpJob?.cancel()
+                updateState { it.copy(mcps = null) }
+            }
+            is ChatEvent.SetMcpConnected -> setMcpConnected(event.name, event.connected)
+            ChatEvent.OpenTerminal -> currentState.directory.takeIf { it.isNotEmpty() }?.let { sendEffect(ChatEffect.OpenTerminal(it)) }
+            ChatEvent.CloseChanges -> {
+                changesJob?.cancel()
+                updateState { it.copy(changes = null) }
+            }
+            is ChatEvent.LoadChanges -> loadChanges(event.scope)
+            is ChatEvent.SteerQueued -> steerQueued(event.id)
+            is ChatEvent.EditQueued -> editQueued(event.id)
+            is ChatEvent.RemoveQueued -> removeQueued(event.id)
+        }
+    }
+
+    /**
+     * Adds attachments from any source. The merge and the cap run inside one [updateState], so
+     * two reads arriving together cannot both start from the same snapshot and drop a file.
+     * Mentions are files the prompt references, not uploads: they never count.
+     */
+    private fun addAttachments(attachments: List<PromptAttachment>) {
+        var overflow = false
+        updateState { s ->
+            val merged = (s.attachments + attachments).distinctBy { it.uri }
+            val uploads = merged.filter { it.mention == null }
+            val kept = merged.filter { it.mention != null } + uploads.take(AttachmentLimits.MAX_PICKED)
+            overflow = uploads.size > AttachmentLimits.MAX_PICKED
+            s.copy(attachments = kept)
+        }
+        if (overflow) {
+            sendEffect(ChatEffect.ShowMessage(UiText.Resource(Res.string.chat_attachments_limit, listOf(AttachmentLimits.MAX_PICKED))))
+        }
+    }
+
+    private fun refreshRunning() {
+        if (!workVisible || workJob?.isActive == true) return
+        workJob = viewModelScope.launch {
+            val root = sessions.get(sessionId).getOrElse {
+                updateState { s -> s.copy(workLoading = false, workError = it.toUiText()) }
+                return@launch
+            }
+            // Commands started by this transcript's tools are owned through the messages already in memory.
+            val owners = shellOwners(sessionId, messages) + toolShells.values.associateWith { sessionId }
+            // Subagent titles and start times are read for the sheet and for the chips' lists.
+            val details = currentState.workOpen || currentState.runningPanel != null
+            runningWork.load(listOf(root), details = details, shellOwners = owners).fold(
+                onSuccess = { snapshot ->
+                    val work = snapshot.sessions[sessionId] ?: RunningWork()
+                    val offset = chat.serverClockOffsetMs()
+                    // The item open in its sheet keeps its last output once it ended.
+                    val ids = (work.commands + snapshot.unassigned).map { it.id }.toSet() + listOfNotNull(currentState.runningPanel?.item?.id)
+                    val newShells = work.commands.map { it.id } != currentState.work.commands.map { it.id }
+                    updateState {
+                        it.copy(
+                            work = work,
+                            clockOffsetMs = offset,
+                            unassignedCommands = snapshot.unassigned,
+                            workLoading = false,
+                            workError = snapshot.errors[sessionId]?.toUiText(),
+                            workOutput = it.workOutput.filterKeys { id -> id in ids },
+                            workOutputErrors = it.workOutputErrors.filterKeys { id -> id in ids },
+                            runningPanel = it.runningPanel?.follow(work, clock() + offset, snapshot.unassigned),
+                        )
+                    }
+                    // Running tools whose shell id the transcript lost can follow these shells.
+                    if (newShells) rebuild()
+                    // Fetch output only for the open shell, whether session-owned or unassigned.
+                    val open = currentState.runningPanel?.takeIf { it.endedAt == null }?.item?.takeIf { it.group == RunningGroup.Commands }
+                    val command = open?.let { item -> (work.commands + snapshot.unassigned).firstOrNull { it.id == item.id } }
+                    if (command != null) {
+                        chat.shellTail(command.directory, command.id).fold(
+                            onSuccess = { output ->
+                                updateState {
+                                    it.copy(workOutput = it.workOutput + (command.id to output), workOutputErrors = it.workOutputErrors - command.id)
+                                }
+                            },
+                            onFailure = { error ->
+                                updateState {
+                                    it.copy(workOutputErrors = it.workOutputErrors + (command.id to error.toUiText()))
+                                }
+                            },
+                        )
+                    }
+                },
+                onFailure = { error -> updateState { it.copy(workLoading = false, workError = error.toUiText()) } },
+            )
+        }
+    }
+
+    /**
+     * Refreshes running work now, then while the chat is visible: often while an item's live
+     * output is open, so it stays fresh, rarely otherwise, as events keep the summary current.
+     */
+    private fun restartRunningPoll() {
+        workPoll?.cancel()
+        workJob?.cancel()
+        workEventJob?.cancel()
+        workPoll = if (workVisible) {
+            viewModelScope.launch {
+                while (true) {
+                    // Offline or unreachable a refresh only fails; reconnecting refreshes anyway.
+                    if (events.connection.value == ConnectionState.Connected) refreshRunning()
+                    val outputShown = currentState.runningPanel?.item != null
+                    delay(if (outputShown) RUNNING_SHEET_POLL_MS else RUNNING_POLL_MS)
+                }
+            }
+        } else {
+            null
+        }
+    }
+
+    /** Streaming tools send many events: one refresh per burst. */
+    private fun requestRunningRefresh() {
+        if (!workVisible || workEventJob?.isActive == true) return
+        workEventJob = viewModelScope.launch {
+            delay(RUNNING_EVENT_DEBOUNCE_MS)
+            refreshRunning()
+        }
+    }
+
+    /**
+     * Stops the listed commands concurrently, skipping those already stopping. Stopped ones leave
+     * the list at once, failed ones stay; then the list is refreshed.
+     */
+    private fun stopCommands(ids: List<String>) {
+        val known = currentState.work.commands + currentState.unassignedCommands
+        val targets = ids.distinct().mapNotNull { id -> known.firstOrNull { it.id == id } }.filter { commandStops[it.id]?.isActive != true }
+        if (targets.isEmpty()) return
+        val targetIds = targets.map { it.id }.toSet()
+        updateState { it.copy(stoppingCommands = it.stoppingCommands + targetIds) }
+        val job = viewModelScope.launch {
+            try {
+                val failures = stopConcurrently(targets, { it.id }) { chat.stopShell(it.directory, it.id) }
+                val stopped = targetIds - failures.keys
+                if (stopped.isNotEmpty()) {
+                    workJob?.cancel()
+                    updateState { s ->
+                        s.copy(
+                            work = s.work.copy(commands = s.work.commands.filterNot { it.id in stopped }),
+                            unassignedCommands = s.unassignedCommands.filterNot { it.id in stopped },
+                        )
+                    }
+                    refreshRunning()
+                }
+                reportStopFailures(failures.values, targets.size, Res.plurals.chat_running_stop_commands_failed)
+            } finally {
+                updateState { it.copy(stoppingCommands = it.stoppingCommands - targetIds) }
+                targetIds.forEach { commandStops.remove(it) }
+            }
+        }
+        targetIds.forEach { commandStops[it] = job }
+    }
+
+    /**
+     * Interrupts the listed subagents' child sessions concurrently; never this session itself. A
+     * subagent that only waits for its background commands has nothing to interrupt: those
+     * commands are stopped instead.
+     */
+    private fun stopAgents(ids: List<String>) {
+        val running = currentState.work.agents.associateBy { it.session.id }
+        val targets = ids.distinct().filter { it != sessionId && it in running && agentStops[it]?.isActive != true }
+        if (targets.isEmpty()) return
+        val targetIds = targets.toSet()
+        // Stop all may already be stopping them as commands.
+        val shells = currentState.work.commands.filter { running[it.subagentId]?.waiting == true && commandStops[it.id]?.isActive != true }
+        updateState { it.copy(stoppingAgents = it.stoppingAgents + targetIds) }
+        val job = viewModelScope.launch {
+            try {
+                val failures = stopConcurrently(targets, { it }) { id ->
+                    if (running[id]?.waiting != true) return@stopConcurrently chat.interrupt(id)
+                    val own = shells.filter { it.subagentId == id }
+                    stopConcurrently(own, {
+                        it.id
+                    }) { chat.stopShell(it.directory, it.id) }.values.firstOrNull()?.let { Result.failure(it) } ?: Result.success(Unit)
+                }
+                val stopped = targetIds - failures.keys
+                if (stopped.isNotEmpty()) {
+                    workJob?.cancel()
+                    updateState { s ->
+                        s.copy(
+                            work = s.work.copy(
+                                agents = s.work.agents.filterNot { it.session.id in stopped },
+                                commands = s.work.commands.filterNot { it.subagentId in stopped && running[it.subagentId]?.waiting == true },
+                            ),
+                        )
+                    }
+                    refreshRunning()
+                }
+                reportStopFailures(failures.values, targets.size, Res.plurals.chat_running_stop_agents_failed)
+            } finally {
+                updateState { it.copy(stoppingAgents = it.stoppingAgents - targetIds) }
+                targetIds.forEach { agentStops.remove(it) }
+            }
+        }
+        targetIds.forEach { agentStops[it] = job }
+    }
+
+    /** Runs [stop] for every item at once; the failures by item id. */
+    private suspend fun <T> stopConcurrently(items: List<T>, id: (T) -> String, stop: suspend (T) -> Result<Unit>): Map<String, Throwable> =
+        coroutineScope {
+            items.map { item -> async { id(item) to stop(item).exceptionOrNull() } }
+                .awaitAll()
+                .mapNotNull { (key, error) -> error?.let { key to it } }
+                .toMap()
+        }
+
+    /** A single stop shows its error; several are counted in one message. */
+    private fun reportStopFailures(failures: Collection<Throwable>, attempted: Int, counted: PluralStringResource) {
+        when {
+            failures.isEmpty() -> Unit
+            attempted == 1 -> sendEffect(ChatEffect.ShowMessage(failures.first().toUiText()))
+            else -> sendEffect(ChatEffect.ShowMessage(UiText.Plural(counted, failures.size, listOf(failures.size))))
+        }
+    }
+
+    private fun loadAll() {
+        val revision = locationRevision
+        updateState { it.copy(loading = messages.isEmpty(), error = null) }
+        viewModelScope.launch {
+            if (messages.isEmpty()) showCached()
+            val session = async { sessions.get(sessionId) }
+            val transcript = async { chat.messages(sessionId) }
+            val active = async { sessions.active() }
+            val perms = async { chat.permissions(sessionId) }
+            val pendingForms = async { chat.forms(sessionId) }
+
+            val sessionResult = session.await()
+            val transcriptResult = transcript.await()
+            val failure = sessionResult.exceptionOrNull() ?: transcriptResult.exceptionOrNull()
+            if (failure != null) {
+                updateState { it.copy(loading = false, error = if (messages.isEmpty()) failure.toUiText() else null) }
+                if (messages.isNotEmpty()) sendEffect(ChatEffect.ShowMessage(failure.toUiText()))
+                return@launch
+            }
+            val s = sessionResult.getOrThrow()
+            revertMessageId = s.revertMessageId
+            sessionIdleAt = s.idleAt
+            sessionViewedAt = s.viewedAt
+            pendingForms.await().onSuccess(::showForms)
+            val server = transcriptResult.getOrThrow()
+            keepSentImages(server)
+            messages = olderThan(server) + TranscriptReducer.merge(server, localPending(server))
+            val lastAssistant = messages.lastOrNull { it is Message.Assistant } as? Message.Assistant
+            val activeIds = active.await().getOrNull()
+            val permissionList = perms.await().getOrNull()
+            if (locationRevision == revision) updateSessionLocation(s.directory, s.projectId)
+            sessionSelection(s.agent ?: lastAssistant?.agent, s.model ?: lastAssistant?.model)
+            updateState {
+                it.copy(
+                    title = s.title,
+                    archived = s.archivedAt != null,
+                    running = activeIds?.contains(sessionId) ?: it.running,
+                    // Stop only asks the server to interrupt. If its ExecutionEnded was lost with
+                    // the connection, a fresh server view must not leave the button disabled.
+                    stopping = if (activeIds != null) false else it.stopping,
+                    permissions = permissionList ?: it.permissions,
+                    recentModels = recentModels(),
+                    loading = false,
+                    synced = true,
+                    hasOlder = it.hasOlder || olderEndedBeforeSync,
+                    error = null,
+                )
+            }
+            olderEndedBeforeSync = false
+            rebuild()
+            // Steered prompts go after the transcript; an inbox event meanwhile cancels a stale read.
+            refreshQueue()
+            reportViewed()
+            // `/mcps` can open the panel before the project directory is known.
+            if (currentState.mcps?.servers == null && mcpJob?.isActive != true) refreshMcps()
+            loadCatalog(currentState.directory)
+            refreshBranch()
+            prefetchNeighbors()
+        }
+    }
+
+    /**
+     * Loads one older page above what is shown, when the user scrolls near the top. Loading
+     * the whole history up front rebuilt the list once per page and made opening chats stutter.
+     */
+    private fun loadOlder() {
+        // Before the sync, pages continue the cached transcript on screen; it does not wait for the sync.
+        if (olderJob?.isActive == true || !currentState.hasOlder || (!currentState.synced && messages.isEmpty())) return
+        updateState { it.copy(loadingOlder = true, olderFailed = false) }
+        olderJob = viewModelScope.launch {
+            val page = chat.olderMessages(sessionId)
+            val older = page.getOrNull()
+            // A failed page is offered again with a retry row; null means the history is complete.
+            val hasOlder = page.isFailure || older != null
+            // A sync that starts the cache over has older history again.
+            if (!hasOlder && !currentState.synced) olderEndedBeforeSync = true
+            val added = older.orEmpty().let { page ->
+                val known = messages.mapTo(HashSet()) { it.id }
+                page.filter { it.id !in known }
+            }
+            if (added.isNotEmpty()) messages = added + messages
+            val revealsHead = hasOlder != currentState.hasOlder
+            updateState { it.copy(loadingOlder = false, olderFailed = page.isFailure, hasOlder = hasOlder) }
+            if (added.isNotEmpty() || revealsHead) rebuild()
+        }
+    }
+
+    /**
+     * While older history is still to come, the leading tool and thought groups (and the footer
+     * of their partial turn) wait for it: the next page can extend them, and a group takes the
+     * key of its first member, so the row being read would lose its place in the list when the
+     * page arrives. They show with that page.
+     */
+    private fun withoutOpenHead(items: List<ChatItem>): List<ChatItem> {
+        if (!currentState.hasOlder) return items
+        val head = items.indexOfFirst { !it.extendsWithOlder() }
+        return if (head > 0) items.subList(head, items.size) else items
+    }
+
+    private fun ChatItem.extendsWithOlder() = this is ChatItem.Tools || this is ChatItem.Activity ||
+        this is ChatItem.Reasoning || this is ChatItem.Thoughts || this is ChatItem.Footer
+
+    /**
+     * Shown messages older than a reloaded transcript: history loaded beyond the local cache
+     * (or dropped from it at its cap) stays on screen instead of vanishing on every reload.
+     */
+    private fun olderThan(server: List<Message>): List<Message> {
+        val oldestId = server.firstOrNull()?.id ?: return emptyList()
+        val index = messages.indexOfFirst { it.id == oldestId }
+        return if (index > 0) messages.subList(0, index).toList() else emptyList()
+    }
+
+    /** Shows the composer's images, opened at the attachment [uri]. */
+    private fun previewAttachment(uri: String) {
+        val shown = currentState.attachments.filter { it.uri == uri || it.mime?.startsWith("image/") == true }
+        val index = shown.indexOfFirst { it.uri == uri }.takeIf { it >= 0 } ?: return
+        openPreview(shown.map { PreviewImage(it.name, it.uri) to PreviewSource.Local }, index)
+    }
+
+    /**
+     * Shows the images of a sent prompt, opened at [index]. The local cache keeps prompts without
+     * their image payload (too big to store), so a missing one is fetched with its message.
+     */
+    private fun openImage(messageId: String, index: Int) {
+        val message = messages.firstOrNull { it.id == messageId } as? Message.User ?: return
+        val prompt = withSentImages(message).images
+        if (index !in prompt.indices) return
+        val fetched = images.get(messageId)
+        openPreview(
+            prompt.mapIndexed { i, image ->
+                PreviewImage(image.name, image.dataUri ?: fetched?.getOrNull(i), messageId = messageId) to PreviewSource.Prompt(messageId, i)
+            },
+            index,
+        )
+    }
+
+    /**
+     * Shows the images the tools of one group returned, opened at the [index]th file of tool call
+     * [callId]; payloads the cache dropped are fetched again.
+     */
+    private fun openToolImage(messageId: String, callId: String, index: Int) {
+        val group = currentState.items.firstNotNullOfOrNull { item ->
+            val media = when (item) {
+                is ChatItem.Tools -> item.media
+                is ChatItem.Activity -> item.media
+                else -> return@firstNotNullOfOrNull null
+            }
+            media.takeIf { list -> list.any { it.messageId == messageId && it.callId == callId && it.index == index } }
+        } ?: return
+        val viewable = group.filter { it.kind == MediaKind.Image && (it.file.isDecodable() || it.file.needsFetch()) }
+        val opened = viewable.indexOfFirst { it.messageId == messageId && it.callId == callId && it.index == index }
+        if (opened < 0) return
+        openPreview(
+            viewable.map { media ->
+                val known = media.file.uri.takeIf { media.file.isDecodable() } ?: images.get(media.fetchKey)?.getOrNull(media.index)
+                PreviewImage(media.file.displayName, known, messageId = media.messageId) to PreviewSource.Tool(media.messageId, media.callId, media.index)
+            },
+            opened,
+        )
+    }
+
+    private fun openPreview(shown: List<Pair<PreviewImage, PreviewSource>>, index: Int, selectable: List<ChatImageRef>? = null) {
+        closePreview()
+        previewSources = shown.map { it.second }
+        updateState { it.copy(preview = ImagePreview(shown.map { image -> image.first }, index, selectable = selectable)) }
+        showPreviewPage(index)
+    }
+
+    private fun closePreview() {
+        previewJobs.values.forEach { it.cancel() }
+        previewJobs.clear()
+        previewSources = emptyList()
+        updateState { it.copy(preview = null) }
+    }
+
+    /** Remembers the image on screen and fetches it, with the others of its message or tool call, when missing. */
+    private fun showPreviewPage(index: Int) {
+        val preview = currentState.preview ?: return
+        if (index !in preview.images.indices) return
+        if (preview.index != index) updateState { s -> s.copy(preview = s.preview?.copy(index = index)) }
+        loadPreviewImage(index)
+    }
+
+    private fun loadPreviewImage(index: Int) {
+        val image = currentState.preview?.images?.getOrNull(index) ?: return
+        if (image.dataUri != null || image.failed) return
+        val source = previewSources.getOrNull(index) ?: return
+        val key = when (source) {
+            is PreviewSource.Prompt -> source.messageId
+            is PreviewSource.Tool -> toolMediaKey(source.messageId, source.callId)
+            PreviewSource.Local -> return
+        }
+        if (previewJobs[key]?.isActive == true) return
+        previewJobs[key] = viewModelScope.launch {
+            val uris = when (source) {
+                is PreviewSource.Prompt -> chat.messageImages(sessionId, source.messageId).getOrNull()
+                is PreviewSource.Tool -> chat.toolFileData(sessionId, currentState.directory, source.messageId, source.callId).getOrNull()
+                    ?.also { images.put(key, it) }
+            }
+            updateState { s ->
+                val open = s.preview ?: return@updateState s
+                s.copy(
+                    preview = open.copy(
+                        images = open.images.mapIndexed { i, shown ->
+                            val from = previewSources.getOrNull(i)
+                            val position = when {
+                                from is PreviewSource.Prompt && key == from.messageId -> from.index
+                                from is PreviewSource.Tool && key == toolMediaKey(from.messageId, from.callId) -> from.index
+                                else -> null
+                            }
+                            if (position == null || shown.dataUri != null) {
+                                shown
+                            } else {
+                                val uri = uris?.getOrNull(position)
+                                shown.copy(dataUri = uri, failed = uri == null)
+                            }
+                        },
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun ChatState.selectImageGroup(group: List<ChatImageRef>, all: Boolean): ChatState {
+        val selection = imageSelection ?: return this
+        if (exportingImages || group.isEmpty()) return this
+        return copy(imageSelection = if (all) selection + group else selection - group.toSet())
+    }
+
+    private fun toggleImage(image: ChatImageRef) {
+        updateState { s ->
+            val selection = s.imageSelection
+            if (selection == null || s.exportingImages) {
+                s
+            } else if (image in selection) {
+                s.copy(imageSelection = selection - image)
+            } else {
+                lastSelectedImage = image
+                s.copy(imageSelection = selection + image)
+            }
+        }
+    }
+
+    /** Every selectable image of the chat full screen, at the one selected last; their payloads load as pages show. */
+    private fun viewSelectedImages() {
+        val selection = currentState.imageSelection ?: return
+        val refs = selectableImages(currentState.items)
+        if (refs.isEmpty()) return
+        val start = refs.indexOf(lastSelectedImage?.takeIf { it in selection }).takeIf { it >= 0 }
+            ?: refs.indexOfFirst { it in selection }.coerceAtLeast(0)
+        val media = currentState.items.flatMap { it.toolMedia() }
+        val shown = refs.map { ref ->
+            when (ref) {
+                is ChatImageRef.Prompt -> {
+                    val message = messages.firstOrNull { it.id == ref.messageId } as? Message.User
+                    val image = message?.let { withSentImages(it).images.getOrNull(ref.index) }
+                    PreviewImage(image?.name, image?.dataUri ?: images.get(ref.messageId)?.getOrNull(ref.index), messageId = ref.messageId) to
+                        PreviewSource.Prompt(ref.messageId, ref.index)
+                }
+                is ChatImageRef.Tool -> {
+                    val item = media.firstOrNull { it.messageId == ref.messageId && it.callId == ref.callId && it.index == ref.index }
+                    val known = item?.file?.uri?.takeIf { item.file.isDecodable() } ?: images.get(toolMediaKey(ref.messageId, ref.callId))?.getOrNull(ref.index)
+                    PreviewImage(item?.file?.displayName, known, messageId = ref.messageId) to PreviewSource.Tool(ref.messageId, ref.callId, ref.index)
+                }
+            }
+        }
+        openPreview(shown, start, selectable = refs)
+    }
+
+    /**
+     * Copies or shares the selected images in transcript order. Payloads the cache dropped are
+     * fetched first; images still unavailable (or not a supported format) are left out with a
+     * message, and nothing is handed over when none is left.
+     */
+    private fun exportSelectedImages(mode: ImageExportMode) {
+        val state = currentState
+        val selection = state.imageSelection ?: return
+        val ordered = (state.preview?.selectable ?: selectableImages(state.items)).filter { it in selection }
+        val requestedCount = if (state.preview?.selectable != null) ordered.size else selection.size
+        if (state.exportingImages || requestedCount == 0) return
+        if (mode == ImageExportMode.Copy && requestedCount != 1) return
+        updateState { it.copy(exportingImages = true) }
+        viewModelScope.launch {
+            val ready = ordered.mapNotNull { resolveImage(it) }
+            when {
+                ready.isEmpty() -> {
+                    updateState { it.copy(exportingImages = false) }
+                    sendEffect(ChatEffect.ShowMessage(UiText.Resource(Res.string.chat_image_export_failed)))
+                }
+                else -> {
+                    sendEffect(ChatEffect.ExportImages(ready, mode))
+                    if (ready.size < requestedCount) sendEffect(ChatEffect.ShowMessage(UiText.Resource(Res.string.chat_image_skipped)))
+                }
+            }
+        }
+    }
+
+    /** The original payload of [image], fetched when the cache dropped it; null when not available. */
+    private suspend fun resolveImage(image: ChatImageRef): PreviewImage? {
+        val (name, uri) = when (image) {
+            is ChatImageRef.Prompt -> {
+                val message = messages.firstOrNull { it.id == image.messageId } as? Message.User ?: return null
+                val attached = withSentImages(message).images.getOrNull(image.index) ?: return null
+                attached.name to (
+                    attached.dataUri ?: (
+                        images.get(image.messageId)
+                            ?: chat.messageImages(sessionId, image.messageId).getOrNull()?.also { images.put(image.messageId, it) }
+                        )?.getOrNull(image.index)
+                    )
+            }
+            is ChatImageRef.Tool -> {
+                val media = currentState.items.asSequence().flatMap { it.toolMedia() }
+                    .firstOrNull { it.messageId == image.messageId && it.callId == image.callId && it.index == image.index } ?: return null
+                val key = media.fetchKey
+                media.file.displayName to (
+                    media.file.uri.takeIf { media.file.isDecodable() } ?: (
+                        images.get(key)
+                            ?: chat.toolFileData(sessionId, currentState.directory, media.messageId, media.callId).getOrNull()?.also { images.put(key, it) }
+                        )?.getOrNull(media.index)
+                    )
+            }
+        }
+        if (uri == null || imageFileType(uri) == null) return null
+        return PreviewImage(name, uri, messageId = image.messageId)
+    }
+
+    /**
+     * Fetches the files of one tool call whose image cards have no content (the message cache
+     * drops inline payloads; images by path are read from the server), once per chat.
+     */
+    private fun loadToolMedia(messageId: String, callId: String) {
+        val key = toolMediaKey(messageId, callId)
+        if (images.get(key) != null) {
+            // Fetched in an earlier visit: what is still missing is not available.
+            updateState { it.copy(toolMediaLoaded = it.toolMediaLoaded + key) }
+            return
+        }
+        if (!toolMediaRequests.add(key)) return
+        viewModelScope.launch {
+            chat.toolFileData(sessionId, currentState.directory, messageId, callId).onSuccess { images.put(key, it) }
+            updateState { it.copy(toolMediaLoaded = it.toolMediaLoaded + key) }
+            rebuild()
+        }
+    }
+
+    /** Fills in tool images fetched by [loadToolMedia], kept in [images] across chats. */
+    private fun withToolMedia(visible: List<Message>): List<Message> = visible.map { message ->
+        if (message !is Message.Assistant || message.parts.none { it is Part.Tool && it.files.any { f -> f.needsFetch() } }) {
+            return@map message
+        }
+        message.copy(
+            parts = message.parts.map { part ->
+                val tool = part as? Part.Tool
+                val fetched = tool?.takeIf { it.files.any { f -> f.needsFetch() } }?.let { images.get(toolMediaKey(message.id, it.callId)) }
+                if (tool == null || fetched == null) {
+                    part
+                } else {
+                    tool.copy(
+                        files = tool.files.mapIndexed { i, file ->
+                            val uri = fetched.getOrNull(i)
+                            if (uri != null && file.needsFetch()) file.copy(uri = uri) else file
+                        },
+                    )
+                }
+            },
+        )
+    }
+
+    /** Caches the newest messages of the sessions a swipe would open, so they show at once. */
+    private fun prefetchNeighbors() {
+        val ids = listOfNotNull(currentState.previousSession?.id, currentState.nextSession?.id)
+        if (ids.isNotEmpty()) viewModelScope.launch { chat.prefetch(ids, NEIGHBOR_MESSAGES) }
+    }
+
+    /** Shows the locally stored transcript right away; the server sync then brings it up to date. */
+    private suspend fun showCached() {
+        val cached = chat.cachedMessages(sessionId)
+        if (cached.isEmpty() || messages.isNotEmpty()) return
+        messages = cached
+        val lastAssistant = cached.lastOrNull { it is Message.Assistant } as? Message.Assistant
+        sessionSelection(sessionAgent ?: lastAssistant?.agent, sessionModel ?: lastAssistant?.model)
+        updateState { it.copy(loading = false) }
+        rebuild()
+    }
+
+    private fun loadCatalog(directory: String) {
+        if (directory.isBlank() || currentState.models.isNotEmpty() || catalogJob?.isActive == true) return
+        catalogJob = viewModelScope.launch {
+            val agents = async { catalog.agents(directory) }
+            val models = async { catalog.models(directory) }
+            val commands = async { catalog.commands(directory) }
+            // The session list already has every session's model; ask the server only without it.
+            val listed = sessions.browseOrder().mapNotNull(sessions::cached)
+            val recent = async { if (listed.isNotEmpty()) listed else sessions.list(limit = RECENT_SESSIONS).getOrDefault(emptyList()) }
+            val agentList = agents.await().getOrDefault(emptyList()).selectablePrimary()
+            val modelList = models.await().getOrDefault(emptyList())
+            val commandList = commands.await().getOrDefault(emptyList())
+            recentFromSessions = recent.await().recentModels()
+            updateState { it.copy(agents = agentList, models = modelList, commands = commandList, recentModels = recentModels()) }
+            rebuild()
+        }
+    }
+
+    private fun reloadMessages() {
+        viewModelScope.launch {
+            chat.messages(sessionId).onSuccess { server ->
+                keepSentImages(server)
+                messages = olderThan(server) + TranscriptReducer.merge(server, localPending(server))
+                updateState { it.copy(recentModels = recentModels()) }
+                rebuild()
+            }
+        }
+    }
+
+    private fun scheduleReload() {
+        reloadJob?.cancel()
+        reloadJob = viewModelScope.launch {
+            delay(RELOAD_DEBOUNCE_MS)
+            reloadMessages()
+        }
+    }
+
+    private fun rename(title: String) {
+        val next = title.trim()
+        val previous = currentState.title
+        updateState { it.copy(renaming = false) }
+        if (next.isEmpty() || next == previous) return
+        updateState { it.copy(title = next) }
+        viewModelScope.launch {
+            sessions.rename(sessionId, next).onFailure { error ->
+                updateState { it.copy(title = previous) }
+                sendEffect(ChatEffect.ShowMessage(error.toUiText()))
+            }
+        }
+    }
+
+    private fun setArchived(archived: Boolean) {
+        if (currentState.archived == archived) return
+        val previous = currentState.archived
+        updateState { it.copy(archived = archived) }
+        viewModelScope.launch {
+            sessions.setArchived(sessionId, archived).onSuccess {
+                sendEffect(ChatEffect.ShowArchiveUndo(archived))
+            }.onFailure { error ->
+                updateState { it.copy(archived = previous) }
+                sendEffect(ChatEffect.ShowMessage(error.toUiText()))
+            }
+        }
+    }
+
+    private fun delete() {
+        updateState { it.copy(deleting = false) }
+        deleteRequested = true
+        viewModelScope.launch {
+            sessions.delete(sessionId).onSuccess {
+                pins.setPinned(sessionId, false)
+                mutes.setMuted(sessionId, false)
+                leaveDeletedChat(inform = false)
+            }.onFailure { error ->
+                deleteRequested = false
+                if (!sessionDeleted) sendEffect(ChatEffect.ShowMessage(error.toUiText()))
+            }
+        }
+    }
+
+    /** Leaves a deleted chat once, whichever of the server event and the delete call reports it first. */
+    private fun leaveDeletedChat(inform: Boolean) {
+        if (sessionDeleted) return
+        sessionDeleted = true
+        if (inform) sendEffect(ChatEffect.ShowMessage(UiText.Resource(Res.string.chat_session_deleted)))
+        sendEffect(ChatEffect.NavigateBack)
+    }
+
+    private fun moveWorktree(directory: String) {
+        if (directory.isBlank() || directory == currentState.directory || currentState.movingToWorktree != null) return
+        updateState { it.copy(movingToWorktree = directory) }
+        viewModelScope.launch {
+            sessions.move(serverId, sessionId, directory).fold(
+                onSuccess = {
+                    // Acceptance is not completion: a busy session delivers the move after the turn.
+                    val revision = locationRevision
+                    sessions.get(sessionId).onSuccess { session ->
+                        if (locationRevision == revision) updateSessionLocation(session.directory, session.projectId)
+                    }
+                    if (currentState.movingToWorktree != null) {
+                        sendEffect(ChatEffect.ShowMessage(UiText.Resource(Res.string.chat_worktrees_move_queued)))
+                    }
+                },
+                onFailure = { error ->
+                    updateState { it.copy(movingToWorktree = null) }
+                    sendEffect(ChatEffect.ShowMessage(error.toUiText()))
+                },
+            )
+        }
+    }
+
+    /** Keeps the transcript, draft and navigation in place, but drops data read from the old checkout. */
+    private fun updateSessionLocation(directory: String, projectId: String) {
+        val previous = currentState
+        if (directory == previous.directory && projectId == previous.projectId) return
+        locationRevision++
+        catalogJob?.cancel()
+        catalogJob = null
+        branchJob?.cancel()
+        changedJob?.cancel()
+        changesJob?.cancel()
+        mcpJob?.cancel()
+        suggestJob?.cancel()
+        branch = null
+        inRepository = null
+        changedFiles = 0
+        updateState {
+            it.copy(
+                directory = directory,
+                projectId = projectId,
+                movingToWorktree = it.movingToWorktree?.takeUnless { target -> target == directory },
+                vcs = null,
+                folderChanges = false,
+                changes = null,
+                agents = emptyList(),
+                models = emptyList(),
+                commands = emptyList(),
+                suggestions = emptyList(),
+                mcps = it.mcps?.copy(servers = null),
+            )
+        }
+        if (previous.directory.isNotEmpty()) {
+            loadCatalog(directory)
+            refreshBranch()
+            refreshMcps()
+        }
+    }
+
+    private fun onServerEvent(event: ServerEvent) {
+        if (event == ServerEvent.Connected || event is ServerEvent.ExecutionStarted || event is ServerEvent.ExecutionEnded ||
+            event is ServerEvent.ToolProgress || event is ServerEvent.ToolSucceeded
+        ) {
+            requestRunningRefresh()
+        }
+        if (event == ServerEvent.Connected) {
+            loadAll()
+            refreshMcps()
+            return
+        }
+        if (event == ServerEvent.McpsChanged) {
+            refreshMcps()
+            return
+        }
+        if (event is ServerEvent.BranchChanged) {
+            onBranchChanged(event)
+            return
+        }
+        if (event !is ServerEvent.SessionScoped || event.sessionId != sessionId) return
+        when (event) {
+            is ServerEvent.ExecutionStarted -> {
+                updateState { it.copy(running = true) }
+                rebuild()
+            }
+            is ServerEvent.ExecutionEnded -> {
+                compactRequestedWith = null
+                updateState { it.copy(running = false, stopping = false) }
+                // Inserts the idle marker that closes the turn, before the reload confirms it.
+                applyEvent(event)
+                scheduleReload()
+                refreshChangedFiles()
+                // The new idle watermark is read from the session: the reload only reads messages.
+                viewModelScope.launch {
+                    if (!chatVisible.value) return@launch
+                    val revision = locationRevision
+                    sessions.get(sessionId).onSuccess { s ->
+                        if (locationRevision == revision) updateSessionLocation(s.directory, s.projectId)
+                        sessionIdleAt = s.idleAt
+                        sessionViewedAt = s.viewedAt
+                        reportViewed()
+                    }
+                }
+            }
+            is ServerEvent.SessionChanged -> if (event.deleted) {
+                leaveDeletedChat(inform = !deleteRequested)
+            } else {
+                event.relocation?.let { updateSessionLocation(it.directory, it.projectId) }
+                viewModelScope.launch {
+                    sessions.get(sessionId).onSuccess { s ->
+                        updateState { it.copy(title = s.title, archived = s.archivedAt != null) }
+                        sessionSelection(s.agent, s.model)
+                    }
+                }
+            }
+            is ServerEvent.PermissionChanged -> refreshPermissions()
+            is ServerEvent.FormsChanged -> refreshForms()
+            is ServerEvent.RevertChanged -> {
+                revertMessageId = event.messageId
+                rebuild()
+                if (event.committed) scheduleReload()
+            }
+            is ServerEvent.TranscriptChanged -> {
+                scheduleReload()
+                // A `!command` may have changed files.
+                if (event.type == SHELL_ENDED) refreshChangedFiles()
+            }
+            is ServerEvent.StepStarted -> {
+                applyEvent(event)
+                updateState { it.copy(running = true) }
+                sessionSelection(event.agent, event.model)
+            }
+            is ServerEvent.StepEnded -> {
+                applyEvent(event)
+                scheduleReload()
+                // A step may have edited files: the open sheet and the branch line follow along.
+                currentState.changes?.let { loadChanges(it.scope) }
+                refreshChangedFiles()
+            }
+            is ServerEvent.InboxEnqueued -> {
+                enqueued(event)
+                rebuild()
+                refreshQueue()
+            }
+            is ServerEvent.InboxDelivered, is ServerEvent.InboxCancelled, is ServerEvent.InboxDeliveryChanged -> {
+                applyEvent(event)
+                refreshQueue()
+            }
+            else -> applyEvent(event)
+        }
+    }
+
+    private fun applyEvent(event: ServerEvent.SessionScoped) {
+        val next = TranscriptReducer.reduce(messages, event)
+        if (next !== messages) {
+            messages = next
+            rebuild()
+        }
+    }
+
+    /** Shows an inbox entry as a pending prompt, once; [rebuild] hides it while it is [ChatState.queued]. */
+    private fun enqueued(event: ServerEvent.InboxEnqueued) {
+        val sent = messages.filter { it is Message.User && it.id.startsWith(LOCAL_PREFIX) && it.text == event.text }
+        // The inbox entry takes the local prompt's place with its images and files, in
+        // one update, so the thumbnails do not blink.
+        val local = sent.firstOrNull() as? Message.User
+        messages = TranscriptReducer.reduce(messages - sent.toSet(), event).map { message ->
+            if (local == null || message !is Message.User || message.id != event.inboxId || message.attachments > 0) return@map message
+            if (local.images.isNotEmpty()) sentImages[message.id] = local.images
+            message.copy(attachments = local.attachments, images = local.images, files = local.files)
+        }
+    }
+
+    /**
+     * Reads the inbox: queued prompts go above the composer, steered ones wait in the transcript
+     * as pending prompts until delivered. These are shown even when their [ServerEvent.InboxEnqueued]
+     * was missed: the chat opened later, the app restarted or another client sent them. Inbox
+     * events cancel the read in flight, so a stale list cannot bring back a cancelled prompt.
+     */
+    private fun refreshQueue() {
+        queueJob?.cancel()
+        queueJob = viewModelScope.launch {
+            chat.inbox(sessionId).onSuccess { list ->
+                list.filter { it.delivery == PromptDelivery.Steer && messages.none { m -> m.id == it.id } }
+                    .sortedBy { it.createdAt }
+                    .forEach { enqueued(ServerEvent.InboxEnqueued(sessionId, it.id, it.text, it.createdAt)) }
+                updateState { it.copy(queued = list.queuedOnly()) }
+                rebuild()
+            }
+        }
+    }
+
+    private fun steerQueued(id: String) {
+        val prompt = currentState.queued.firstOrNull { it.id == id } ?: return
+        updateState { s -> s.copy(queued = s.queued - prompt) }
+        // Shown in the transcript as pending until delivered at the next step.
+        if (messages.none { it.id == id }) messages = messages + Message.User(id, prompt.createdAt, prompt.text, pending = true)
+        rebuild()
+        viewModelScope.launch {
+            chat.steerQueued(sessionId, id).onFailure { error ->
+                sendEffect(ChatEffect.ShowMessage(error.toUiText()))
+                refreshQueue()
+            }
+        }
+    }
+
+    /** Cancels the queued prompt and puts its text back in the composer, before what is typed there. */
+    private fun editQueued(id: String) {
+        val prompt = currentState.queued.firstOrNull { it.id == id } ?: return
+        removeQueued(id)
+        updateState { s -> s.copy(draft = listOf(prompt.text, s.draft).filter { it.isNotBlank() }.joinToString("\n\n")) }
+    }
+
+    private fun removeQueued(id: String) {
+        val prompt = currentState.queued.firstOrNull { it.id == id } ?: return
+        updateState { s -> s.copy(queued = s.queued - prompt) }
+        messages = messages.filterNot { it.id == id }
+        rebuild()
+        viewModelScope.launch {
+            chat.cancelQueued(sessionId, id).onFailure { error ->
+                sendEffect(ChatEffect.ShowMessage(error.toUiText()))
+                refreshQueue()
+            }
+        }
+    }
+
+    private fun List<QueuedPrompt>.queuedOnly(): List<QueuedPrompt> = filter { it.delivery == PromptDelivery.Queue }
+
+    private fun refreshPermissions() {
+        viewModelScope.launch {
+            chat.permissions(sessionId).onSuccess { list -> updateState { it.copy(permissions = list) } }
+        }
+    }
+
+    private fun refreshForms() {
+        viewModelScope.launch { chat.forms(sessionId).onSuccess(::showForms) }
+    }
+
+    /** Shows [forms]; answers restart from the defaults when the first form changes. */
+    private fun showForms(forms: List<Form>) = updateState { s ->
+        val first = forms.firstOrNull()
+        val answers = if (first?.id == s.forms.firstOrNull()?.id) s.formAnswers else first?.initialAnswers().orEmpty()
+        s.copy(forms = forms, formAnswers = answers)
+    }
+
+    private fun submitForm() {
+        val state = currentState
+        val form = state.forms.firstOrNull() ?: return
+        if (state.submittingForm || !form.isComplete(state.formAnswers)) return
+        updateState { it.copy(submittingForm = true) }
+        viewModelScope.launch {
+            chat.replyForm(sessionId, form.id, form.reply(state.formAnswers)).fold(
+                onSuccess = { showForms(currentState.forms.filterNot { it.id == form.id }) },
+                onFailure = { error -> sendEffect(ChatEffect.ShowMessage(error.toUiText())) },
+            )
+            updateState { it.copy(submittingForm = false) }
+        }
+    }
+
+    private fun dismissForm() {
+        val form = currentState.forms.firstOrNull() ?: return
+        showForms(currentState.forms.drop(1))
+        viewModelScope.launch {
+            chat.cancelForm(sessionId, form.id).onFailure { error ->
+                sendEffect(ChatEffect.ShowMessage(error.toUiText()))
+                refreshForms()
+            }
+        }
+    }
+
+    /**
+     * Messages before the staged revert point; all of them when nothing is reverted. Server ids
+     * sort by creation, so the cut also works when the reverted prompt is older than the
+     * loaded history (then everything loaded is hidden).
+     */
+    private fun visibleMessages(): List<Message> {
+        val id = revertMessageId ?: return messages
+        val cut = messages.indexOfFirst { !it.id.startsWith(LOCAL_PREFIX) && it.id >= id }
+        return if (cut < 0) messages else messages.subList(0, cut)
+    }
+
+    /**
+     * A new prompt or shell command commits the staged revert, which deletes its messages on the
+     * server: they leave the transcript now instead of showing again while the commit runs.
+     * Returns them for [restoreReverted].
+     */
+    private fun takeReverted(): List<Message> {
+        if (revertMessageId == null) return emptyList()
+        val visible = visibleMessages()
+        val reverted = messages.subList(visible.size, messages.size).toList()
+        messages = visible.toList()
+        revertMessageId = null
+        return reverted
+    }
+
+    /** The commit failed, so the revert is still only staged: its messages are hidden again. */
+    private fun restoreReverted(messageId: String, reverted: List<Message>) {
+        val known = messages.mapTo(HashSet()) { it.id }
+        messages = messages + reverted.filter { it.id !in known }
+        revertMessageId = messageId
+    }
+
+    /**
+     * Fills in prompt images the message cache dropped, from [images]; the missing ones are
+     * fetched in the background (once per message) and the transcript rebuilt when they arrive.
+     */
+    private fun withImages(visible: List<Message>): List<Message> = visible.map { message ->
+        if (message !is Message.User || message.images.none { it.dataUri == null }) return@map message
+        val fetched = images.get(message.id)
+        if (fetched == null) {
+            fetchImages(message.id)
+            message
+        } else {
+            message.copy(images = message.images.mapIndexed { i, image -> image.copy(dataUri = image.dataUri ?: fetched.getOrNull(i)) })
+        }
+    }
+
+    private fun fetchImages(messageId: String) {
+        if (!imageRequests.add(messageId)) return
+        viewModelScope.launch {
+            chat.messageImages(sessionId, messageId).onSuccess { uris ->
+                images.put(messageId, uris)
+                rebuild()
+            }
+        }
+    }
+
+    /** Running tools show what their shell has printed so far; finished ones keep their final output. */
+    private fun withLiveOutput(visible: List<Message>): List<Message> {
+        if (liveOutput.isEmpty()) return visible
+        return visible.map { message ->
+            if (message !is Message.Assistant || message.parts.none { it is Part.Tool && it.callId in liveOutput }) return@map message
+            message.copy(
+                parts = message.parts.map { part ->
+                    val live = (part as? Part.Tool)?.takeIf { it.status == ToolStatus.Running }?.let { liveOutput[it.callId] }
+                    if (live != null) (part as Part.Tool).copy(output = live) else part
+                },
+            )
+        }
+    }
+
+    fun setChatVisible(visible: Boolean) {
+        chatVisible.value = visible
+        if (visible) {
+            unreadStore.setUnread(sessionId, false)
+            reportViewed()
+        }
+    }
+
+    /**
+     * Reports the session's latest idle transition as viewed while this chat is on screen, once per
+     * idle, like the desktop app. A session already viewed at that idle makes no request; a failed
+     * one (an older server, a dropped connection) is retried by the next load or visit.
+     */
+    private fun reportViewed() {
+        if (!chatVisible.value) return
+        val idle = sessionIdleAt ?: return
+        val viewed = sessionViewedAt
+        if (viewed != null && viewed >= idle) return
+        if (reportedViewedAt == idle) return
+        reportedViewedAt = idle
+        viewModelScope.launch {
+            sessions.markViewed(sessionId, idle)
+                .onSuccess { sessionViewedAt = idle }
+                .onFailure { if (reportedViewedAt == idle) reportedViewedAt = null }
+        }
+    }
+
+    /**
+     * The server streams a `bash` tool's output only to its shell, not to the event stream:
+     * while the tool runs, its shell output is read every [liveOutputIntervalMs] (setting).
+     * The shell is found as described in [LiveShells].
+     */
+    private fun followShells(visible: List<Message>) {
+        val running = if (currentState.live?.shell == true) runningShells(visible) else emptyMap()
+        // Ended, or now known to print to another shell.
+        liveJobs.keys.filter { running[it] != toolShells[it] }.forEach { callId ->
+            liveJobs.remove(callId)?.cancel()
+            liveOutput.remove(callId)
+        }
+        toolShells.clear()
+        toolShells.putAll(running)
+        running.forEach { (callId, shellId) ->
+            if (callId in liveJobs) return@forEach
+            // Registered before it starts: the first read can rebuild, and with it call this again.
+            val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+                var cursor = 0L
+                while (true) {
+                    // Hidden, offline or with the server unreachable, a read cannot show anything.
+                    combine(chatVisible, events.connection) { shown, link -> shown && link == ConnectionState.Connected }.first { it }
+                    val directory = currentState.directory
+                    chat.shellOutput(directory, shellId, cursor).onSuccess { page ->
+                        if (page.text.isNotEmpty()) {
+                            liveOutput[callId] = liveOutput[callId].orEmpty() + page.text
+                            cursor = page.cursor
+                            rebuild()
+                        }
+                    }
+                    delay(liveOutputIntervalMs)
+                }
+            }
+            liveJobs[callId] = job
+            job.start()
+        }
+    }
+
+    /** Shell ids of the running `bash` tools, by call id; remembered, as a reload drops them from the metadata. */
+    private fun runningShells(visible: List<Message>): Map<String, String> {
+        val running = visible.asSequence()
+            .filterIsInstance<Message.Assistant>()
+            .flatMap { it.parts }
+            .filterIsInstance<Part.Tool>()
+            .filter { it.status == ToolStatus.Running }
+            .toList()
+        return LiveShells.match(sessionId, running, currentState.work.commands, toolShells)
+    }
+
+    private fun rebuild() {
+        val state = currentState
+        val visible = visibleMessages()
+        val reverted = messages.subList(visible.size, messages.size).count { it is Message.User }
+        // Queued prompts show above the composer instead of as pending bubbles.
+        val queuedIds = state.queued.mapTo(HashSet()) { it.id }
+        val shown = if (queuedIds.isEmpty()) visible else visible.filterNot { it is Message.User && it.id in queuedIds }
+        followShells(shown)
+        val items = ChatItemsBuilder.build(
+            withLiveOutput(withToolMedia(withImages(withSentImages(shown)))),
+            state.running,
+            showReasoning,
+            state.models::labelFor,
+            groupActivity,
+            groupThoughts,
+        ).let(::withoutOpenHead)
+        val backgroundable = BackgroundableWork.find(visible)?.takeIf { it.key !in movedToBackground }
+        val compactions = visible.filterIsInstance<Message.Notice>()
+            .filter { it.kind == NoticeKind.Compacting || it.kind == NoticeKind.Compaction }
+        val requestedWith = compactRequestedWith
+        if (requestedWith != null && compactions.count { it.kind == NoticeKind.Compaction } > requestedWith) {
+            compactRequestedWith = null
+        }
+        val compacting = compactRequestedWith != null || compactions.lastOrNull()?.kind == NoticeKind.Compacting
+        updateState {
+            it.copy(
+                items = items,
+                revertedCount = reverted,
+                canUndo = visible.any { it is Message.User && !it.pending && !it.id.startsWith(LOCAL_PREFIX) } ||
+                    (visible.isNotEmpty() && currentState.hasOlder),
+                canRedo = revertMessageId != null,
+                backgroundable = backgroundable,
+                context = SessionInsights.context(visible, state.models),
+                compacting = compacting,
+                vcs = vcsLine(visible),
+            )
+        }
+        // The revert point is older than the loaded history: bring it in so the chat is not blank.
+        if (revertMessageId != null && visible.isEmpty() && messages.isNotEmpty()) loadOlder()
+    }
+
+    /**
+     * Prompts sent from here already have their images on the device, so the thumbnails do not
+     * blink when a prompt is confirmed. Local prompts are matched to their copies in [server] by
+     * text like [localPending] (inbox ones were matched by id when enqueued) and shown with
+     * their images until the server's copy has its own ([withSentImages]). Then the images go to
+     * [images], as the message cache drops their payload, instead of being fetched again.
+     */
+    private fun keepSentImages(server: List<Message>) {
+        val recent = server.takeLast(LOCAL_MATCH_WINDOW).filterIsInstance<Message.User>()
+        messages.forEach { sent ->
+            if (sent !is Message.User || sent.images.isEmpty() || !sent.id.startsWith(LOCAL_PREFIX)) return@forEach
+            recent.lastOrNull { it.text.trim() == sent.text }?.let { confirmed -> sentImages.getOrPut(confirmed.id) { sent.images } }
+        }
+        if (sentImages.isEmpty()) return
+        val users = server.filterIsInstance<Message.User>().filter { it.id in sentImages }.associateBy { it.id }
+        sentImages.entries.removeAll { (id, sent) ->
+            val confirmed = users[id] ?: return@removeAll false
+            // The same images in the same order; mentioned image files would add more on the server.
+            if (confirmed.images.size == sent.size && confirmed.images.any { it.dataUri == null }) images.put(id, sent.map { it.dataUri })
+            confirmed.images.size >= sent.size
+        }
+    }
+
+    /** [withSentImages] of each message. */
+    private fun withSentImages(visible: List<Message>): List<Message> =
+        if (sentImages.isEmpty()) visible else visible.map { if (it is Message.User) withSentImages(it) else it }
+
+    /** [message] with the images it was sent with from here, while the server's copy lacks them or their payload. */
+    private fun withSentImages(message: Message.User): Message.User {
+        val sent = sentImages[message.id] ?: return message
+        return when {
+            message.images.size < sent.size -> message.copy(images = sent)
+            message.images.size == sent.size && message.images.any { it.dataUri == null } ->
+                message.copy(images = message.images.mapIndexed { i, image -> image.copy(dataUri = image.dataUri ?: sent[i].dataUri) })
+            else -> message
+        }
+    }
+
+    /** Local optimistic prompts and live streaming state not yet reflected by [server]. */
+    private fun localPending(server: List<Message>): List<Message> {
+        val serverTexts = server.takeLast(LOCAL_MATCH_WINDOW).filterIsInstance<Message.User>().mapTo(HashSet()) { it.text.trim() }
+        return messages.filter { message ->
+            when {
+                message is Message.User && message.id.startsWith(LOCAL_PREFIX) -> message.text !in serverTexts
+                else -> true
+            }
+        }
+    }
+
+    /**
+     * The session's model, then those this device sent prompts with, then the models of recently
+     * updated sessions, then this transcript's. A model picked but not sent yet does not move up.
+     */
+    private fun recentModels(): List<ModelRef> {
+        val fromTranscript = messages.asReversed().filterIsInstance<Message.Assistant>().map { it.model }
+        return (listOfNotNull(sessionModel) + recents.recent() + recentFromSessions + fromTranscript)
+            .distinctBy { it.key }
+            .take(RECENT_MODELS)
+    }
+
+    private fun send() {
+        val state = currentState
+        if (!state.canSend) return
+        val text = state.draft.trim()
+        if (state.isBtw) return sendBtw()
+        Completions.shell(text)?.let { return runShell(it, text) }
+        val slash = Completions.slash(text)
+        Completions.Builtin.of(slash?.name)?.let { return runBuiltin(it) }
+        val command = slash?.name?.takeIf { name -> state.commands.any { it.name == name } }
+        val arguments = slash?.arguments.orEmpty()
+        val attachments = state.attachments
+        val delivery = state.delivery
+        val revert = revertMessageId
+        val local = Message.User(
+            "$LOCAL_PREFIX${localIds++}",
+            clock(),
+            text,
+            pending = true,
+            attachments = attachments.size,
+            // Shown at once, while they upload.
+            images = attachments.sentImages(),
+            files = attachments.filter { it.mention != null }.map { it.uri.removePrefix("file://") },
+        )
+        val reverted = takeReverted()
+        messages = messages + local
+        updateState { it.copy(draft = "", attachments = emptyList(), suggestions = emptyList(), sending = true) }
+        rebuild()
+        sendEffect(ChatEffect.PromptSent)
+        viewModelScope.launch {
+            var committed = revert == null
+            val settle: (suspend () -> Result<Unit>)? = revert?.let { { chat.commitRevert(sessionId).onSuccess { committed = true } } }
+            val result = prepareSend(apply = delivery == PromptDelivery.Steer, settle).fold(
+                onSuccess = {
+                    if (command != null) chat.command(sessionId, command, arguments, delivery, attachments)
+                    else chat.prompt(sessionId, text, delivery, attachments)
+                },
+                onFailure = { Result.failure(it) },
+            )
+            result.fold(
+                onSuccess = {
+                    sent()
+                    updateState { it.copy(sending = false, running = true) }
+                    rebuild()
+                    scheduleReload()
+                    hideKeyboardIfWanted()
+                },
+                onFailure = { error ->
+                    messages = messages.filterNot { it.id == local.id }
+                    if (revert != null && !committed) restoreReverted(revert, reverted)
+                    updateState {
+                        it.copy(
+                            sending = false,
+                            draft = if (it.draft.isEmpty()) text else it.draft,
+                            attachments = if (it.attachments.isEmpty()) attachments else it.attachments,
+                        )
+                    }
+                    rebuild()
+                    sendEffect(ChatEffect.ShowMessage(error.toUiText()))
+                },
+            )
+        }
+    }
+
+    /**
+     * `!command`: runs it in the session's shell like the TUI. Its output joins the transcript
+     * through the event stream; attachments stay in the composer for the next prompt.
+     */
+    private fun runShell(command: String, draft: String) {
+        val revert = revertMessageId
+        val reverted = takeReverted()
+        updateState { it.copy(draft = "", suggestions = emptyList(), sending = true) }
+        rebuild()
+        sendEffect(ChatEffect.PromptSent)
+        viewModelScope.launch {
+            var committed = revert == null
+            // Like OpenCode Desktop, a shell command runs with the session's selection.
+            val ready = prepareSend(apply = false, revert?.let { { chat.commitRevert(sessionId).onSuccess { committed = true } } })
+            // The server answers when the command exits; the composer is free again at once.
+            updateState { it.copy(sending = false) }
+            ready.fold(onSuccess = { chat.shell(sessionId, command) }, onFailure = { Result.failure(it) }).fold(
+                onSuccess = {
+                    scheduleReload()
+                    hideKeyboardIfWanted()
+                },
+                onFailure = { error ->
+                    if (revert != null && !committed) restoreReverted(revert, reverted)
+                    rebuild()
+                    updateState { if (it.draft.isEmpty()) it.copy(draft = draft) else it }
+                    sendEffect(ChatEffect.ShowMessage(error.toUiText()))
+                },
+            )
+        }
+    }
+
+    private fun runBuiltin(builtin: Completions.Builtin) {
+        if (currentState.creatingSession) return
+        if (builtin == Completions.Builtin.Btw) return sendBtw(command = true)
+        val draft = currentState.draft
+        updateState { it.copy(draft = "", suggestions = emptyList()) }
+        when (builtin) {
+            Completions.Builtin.Btw -> Unit // Handled before clearing the draft.
+            Completions.Builtin.New -> newSession(draft)
+            Completions.Builtin.Undo -> undo()
+            Completions.Builtin.Redo -> restoreRevert()
+            Completions.Builtin.Compact -> compact()
+            Completions.Builtin.Fork -> fork(null)
+            Completions.Builtin.Mcps -> onEvent(ChatEvent.OpenMcps)
+            Completions.Builtin.Connect -> onEvent(ChatEvent.OpenProviders)
+            Completions.Builtin.Reload -> reloadServer()
+            Completions.Builtin.Restart -> restartServer()
+        }
+    }
+
+    private fun sendBtw(command: Boolean = false) {
+        val state = currentState
+        if (state.btw?.loading == true) return
+        if (state.attachments.isNotEmpty()) {
+            sendEffect(ChatEffect.ShowMessage(UiText.Resource(Res.string.chat_btw_text_only)))
+            return
+        }
+        val slash = Completions.slash(state.draft.trim())
+        val question = if (command || slash?.name == "btw") slash?.arguments.orEmpty() else state.draft.trim()
+        updateState { it.copy(draft = "", suggestions = emptyList(), btwMode = false) }
+        if (question.isBlank()) {
+            btwMemory.put(serverId, sessionId, BtwState())
+            updateState { it.copy(btw = btwMemory.get(serverId, sessionId), btwOpen = true) }
+        } else {
+            sendEffect(ChatEffect.BtwSent)
+            askBtw(question)
+        }
+    }
+
+    private fun dismissBtw() {
+        btwMemory.remove(serverId, sessionId)
+        updateState { it.copy(btw = btwMemory.get(serverId, sessionId), btwOpen = false) }
+    }
+
+    private fun askBtw(question: String) {
+        btwMemory.ask(serverId, sessionId, question) {
+            val instructions = "The user is asking a quick side question about the conversation so far. " +
+                "Answer directly and concisely in markdown from what you already know. " +
+                "Do not call any tools and do not take any actions."
+            chat.generate(sessionId, "$instructions\n\n$question", serverId = serverId.takeIf { it.isNotEmpty() })
+        }
+        updateState { it.copy(btw = btwMemory.get(serverId, sessionId)) }
+    }
+
+    private fun exportSession(save: Boolean) {
+        if (!currentState.menuReady || currentState.exporting) return
+        val title = currentState.title
+        val format = currentState.exportFormat
+        updateState { it.copy(exporting = true, exportPhase = ExportPhase.PreparingFile, exportFraction = null) }
+        viewModelScope.launch {
+            val progress: suspend (SessionExportProgress) -> Unit = { progress ->
+                val phase = when (progress.stage) {
+                    SessionExportStage.WaitingForServer -> ExportPhase.WaitingForServer
+                    SessionExportStage.Downloading -> ExportPhase.Downloading
+                    SessionExportStage.Decoding, SessionExportStage.Preparing -> ExportPhase.Decoding
+                    SessionExportStage.PreparingMessages -> ExportPhase.PreparingMessages
+                }
+                withContext(Dispatchers.Main.immediate) { updateState { it.copy(exportPhase = phase, exportFraction = progress.fraction) } }
+            }
+            val content = when (format) {
+                TranscriptFormat.Markdown -> sessions.export(sessionId, progress).map { messages ->
+                    updateState { it.copy(exportPhase = ExportPhase.PreparingMarkdown, exportFraction = null) }
+                    withContext(exportDispatcher) {
+                        transcriptMarkdown(title, messages) { completed, total ->
+                            val fraction = SessionExportProgress(SessionExportStage.Preparing, completed, total).fraction
+                            withContext(Dispatchers.Main.immediate) { updateState { it.copy(exportFraction = fraction) } }
+                        }
+                    }
+                }
+                TranscriptFormat.Json -> sessions.exportJson(sessionId, progress)
+            }
+            content.fold(
+                onSuccess = { text ->
+                    updateState { it.copy(exportPhase = ExportPhase.PreparingFile, exportFraction = null) }
+                    sendEffect(ChatEffect.ExportTranscript(TranscriptFile(title, text, format), save))
+                },
+                onFailure = { error ->
+                    updateState { it.copy(exporting = false) }
+                    sendEffect(ChatEffect.ShowMessage(error.toUiText()))
+                },
+            )
+        }
+    }
+
+    /**
+     * A fresh session in this folder, without history. The server resolves its agent; its model
+     * follows the "Model for new chats" setting, as in the New session sheet.
+     */
+    private fun newSession(draft: String) {
+        val directory = currentState.directory
+        updateState { it.copy(creatingSession = true) }
+        viewModelScope.launch {
+            sessions.create(directory, agent = null, model = modelForNewChat(directory)).fold(
+                onSuccess = { session ->
+                    updateState { it.copy(creatingSession = false) }
+                    sendEffect(ChatEffect.OpenSession(session.id))
+                },
+                onFailure = { error ->
+                    updateState { it.copy(creatingSession = false, draft = it.draft.ifEmpty { draft }) }
+                    sendEffect(ChatEffect.ShowMessage(error.toUiText()))
+                },
+            )
+        }
+    }
+
+    /**
+     * The model the New session sheet would start a chat in [directory] with ([newChatModel], for
+     * the agent a new chat starts with); null leaves it to the server. The catalog is read again
+     * because `/new` can run before this chat has loaded it.
+     */
+    private suspend fun modelForNewChat(directory: String): ModelRef? {
+        if (settings.settings.value.newChatModel == NewChatModel.ServerDefault) return null
+        return coroutineScope {
+            // A config that cannot be read only skips its step.
+            val configured = async { catalog.configuredModel(directory).getOrNull() }
+            val agents = async { catalog.agents(directory).getOrDefault(emptyList()).selectablePrimary() }
+            val models = catalog.models(directory).getOrDefault(emptyList())
+            newChatModel(agents.await().newChatAgent(), configured.await(), models, recents.recent() + recentFromSessions)
+        }
+    }
+
+    /**
+     * `/undo`: reverts the last prompt, like the OpenCode TUI. A long turn can push the prompt
+     * before it out of the loaded history; then it is looked up on the server.
+     */
+    private fun undo() {
+        if (currentState.reverting) return
+        val last = visibleMessages().lastOrNull { it is Message.User && !it.pending && !it.id.startsWith(LOCAL_PREFIX) } as? Message.User
+        if (last != null) return revert(last)
+        updateState { it.copy(reverting = true) }
+        viewModelScope.launch {
+            val previous = chat.previousPrompt(sessionId, revertMessageId).getOrElse { error ->
+                updateState { it.copy(reverting = false) }
+                sendEffect(ChatEffect.ShowMessage(error.toUiText()))
+                return@launch
+            }
+            updateState { it.copy(reverting = false) }
+            if (previous == null) sendEffect(ChatEffect.ShowMessage(UiText.Resource(Res.string.chat_nothing_to_undo))) else revert(previous)
+        }
+    }
+
+    private fun revert(messageId: String) {
+        (messages.firstOrNull { it.id == messageId } as? Message.User)?.let(::revert)
+    }
+
+    private fun revert(message: Message.User) {
+        val messageId = message.id
+        if (currentState.reverting) return
+        updateState { it.copy(reverting = true) }
+        viewModelScope.launch {
+            // The server refuses to revert a busy session: stop it first.
+            if (currentState.running) {
+                chat.interrupt(sessionId)
+                chat.awaitIdle(sessionId)
+            }
+            chat.revert(sessionId, messageId).fold(
+                onSuccess = {
+                    revertMessageId = messageId
+                    val restored = restoredImages(message)
+                    val openKeyboard = currentState.openKeyboardAfterUndo
+                    updateState { s ->
+                        s.copy(
+                            reverting = false,
+                            draft = message.text,
+                            attachments = (s.attachments + restored).distinctBy { it.uri },
+                            composerFocus = if (openKeyboard) s.composerFocus + 1 else s.composerFocus,
+                        )
+                    }
+                    rebuild()
+                    // The message box may still hold the focus from before, which reopens the keyboard.
+                    if (!openKeyboard) sendEffect(ChatEffect.HideKeyboard)
+                },
+                onFailure = { error ->
+                    updateState { it.copy(reverting = false) }
+                    sendEffect(ChatEffect.ShowMessage(error.toUiText()))
+                },
+            )
+        }
+    }
+
+    /** The images of an undone prompt, back in the composer like its text; those not available are skipped. */
+    private suspend fun restoredImages(undone: Message.User): List<PromptAttachment> {
+        val message = withSentImages(undone)
+        if (message.images.isEmpty()) return emptyList()
+        // The server needs the content: a cached file is fetched again like a dropped payload.
+        val known = message.images.map { image -> image.dataUri?.takeUnless(CachedMedia::isCached) }
+        val uris = if (known.all { it != null }) known
+        else images.get(message.id) ?: chat.messageImages(sessionId, message.id).getOrNull().orEmpty()
+        return message.images.mapIndexedNotNull { i, image ->
+            val uri = known[i] ?: uris.getOrNull(i) ?: return@mapIndexedNotNull null
+            PromptAttachment(uri = uri, name = image.name ?: "image-${i + 1}", mime = image.mime)
+        }
+    }
+
+    /**
+     * Like the OpenCode TUI: the fork holds the history before [messageId], whose text waits in
+     * its composer; `/fork` (null) copies the whole session.
+     */
+    private fun fork(messageId: String?) {
+        if (currentState.forking || messageId?.startsWith(LOCAL_PREFIX) == true) return
+        val message = messageId?.let { id -> messages.firstOrNull { it.id == id } as? Message.User ?: return }
+        updateState { it.copy(forking = true) }
+        viewModelScope.launch {
+            sessions.fork(sessionId, messageId).fold(
+                onSuccess = { fork ->
+                    message?.let { drafts.save(fork.id, it.text) }
+                    updateState { it.copy(forking = false) }
+                    sendEffect(ChatEffect.OpenSession(fork.id))
+                },
+                onFailure = { error ->
+                    updateState { it.copy(forking = false) }
+                    sendEffect(ChatEffect.ShowMessage(error.toUiText()))
+                },
+            )
+        }
+    }
+
+    private fun restoreRevert() {
+        val previous = revertMessageId
+        if (previous == null) {
+            sendEffect(ChatEffect.ShowMessage(UiText.Resource(Res.string.chat_nothing_to_redo)))
+            return
+        }
+        revertMessageId = null
+        rebuild()
+        viewModelScope.launch {
+            chat.clearRevert(sessionId).onFailure { error ->
+                revertMessageId = previous
+                rebuild()
+                sendEffect(ChatEffect.ShowMessage(error.toUiText()))
+            }
+        }
+    }
+
+    /** Offers `/` commands at the start of the draft and `@` files for the word being typed. */
+    private fun updateSuggestions(draft: String) {
+        suggestJob?.cancel()
+        if (Completions.shell(draft) != null) {
+            if (currentState.suggestions.isNotEmpty()) updateState { it.copy(suggestions = emptyList()) }
+            return
+        }
+        Completions.slashSuggestions(draft, currentState.commands)?.let { commands ->
+            updateState { it.copy(suggestions = commands) }
+            return
+        }
+        val query = Completions.mentionQuery(draft)
+        val directory = currentState.directory
+        if (query == null || directory.isEmpty()) {
+            if (currentState.suggestions.isNotEmpty()) updateState { it.copy(suggestions = emptyList()) }
+            return
+        }
+        suggestJob = viewModelScope.launch {
+            delay(SUGGEST_DEBOUNCE_MS)
+            catalog.findFiles(directory, query).onSuccess { paths ->
+                updateState { it.copy(suggestions = paths.map(Suggestion::File)) }
+            }
+        }
+    }
+
+    private fun pickSuggestion(suggestion: Suggestion) {
+        suggestJob?.cancel()
+        val state = currentState
+        when (suggestion) {
+            // Built-ins run on tap, like the TUI; server commands may take arguments.
+            is Suggestion.Slash -> Completions.Builtin.of(suggestion.name)
+                ?.takeUnless { it == Completions.Builtin.Restart }?.let(::runBuiltin)
+                ?: updateState { it.copy(draft = "/${suggestion.name} ", suggestions = emptyList()) }
+            is Suggestion.File -> {
+                val (draft, attachment) = Completions.pickFile(state.draft, state.directory, suggestion.path) ?: return
+                updateState { s ->
+                    s.copy(
+                        draft = draft,
+                        suggestions = emptyList(),
+                        attachments = s.attachments.filterNot { it.uri == attachment.uri } + attachment,
+                    )
+                }
+            }
+        }
+    }
+
+    /** The session [step] places away from this one in the session list, for swiping. */
+    private fun neighbor(step: Int): SessionPeek? {
+        val order = sessions.browseOrder()
+        val index = order.indexOf(sessionId).takeIf { it >= 0 } ?: return null
+        val id = order.getOrNull(index + step) ?: return null
+        return SessionPeek(id, sessions.cached(id)?.title.orEmpty())
+    }
+
+    /**
+     * Reads the branch of the project, then its changed files for the header. Without them in
+     * the header nothing is asked unless [force]d by the changes sheet, which needs to know
+     * whether the folder is a repository.
+     */
+    private fun preferredDiffScope(): ChangesScope =
+        if (defaultDiffScope == ChangesScope.Folder && inRepository == true) ChangesScope.Folder else ChangesScope.Session
+
+    private fun refreshBranch(force: Boolean = false, openPreferredDiff: Boolean = false) {
+        val directory = currentState.directory
+        if ((!vcsInHeader && !force) || directory.isEmpty()) return
+        branchJob?.cancel()
+        branchJob = viewModelScope.launch {
+            vcs.branch(directory).onSuccess { found ->
+                inRepository = found != null
+                branch = found
+                updateState { it.copy(folderChanges = found != null) }
+                if (found != null && vcsInHeader) loadChangedFiles(directory) else showVcs()
+            }
+            if (openPreferredDiff && currentState.changes == null) loadChanges(preferredDiffScope())
+        }
+    }
+
+    /** Files change with every step: re-read once the step settles. Not needed outside a repository. */
+    private fun refreshChangedFiles() {
+        val directory = currentState.directory
+        if (!vcsInHeader || inRepository != true || directory.isEmpty()) return
+        changedJob?.cancel()
+        changedJob = viewModelScope.launch {
+            delay(RELOAD_DEBOUNCE_MS)
+            loadChangedFiles(directory)
+        }
+    }
+
+    private suspend fun loadChangedFiles(directory: String) {
+        vcs.changedFiles(directory).onSuccess { files ->
+            changedFiles = files.size
+            showVcs()
+        }
+    }
+
+    private fun onBranchChanged(event: ServerEvent.BranchChanged) {
+        if (event.directory != currentState.directory) return
+        if (inRepository != true) return refreshBranch()
+        branch = branch?.copy(current = event.branch) ?: VcsBranch(event.branch, null)
+        showVcs()
+        // Another branch has another working copy.
+        refreshChangedFiles()
+        currentState.changes?.takeIf { it.scope == ChangesScope.Folder }?.let { loadChanges(it.scope) }
+    }
+
+    private fun showVcs() = updateState { it.copy(vcs = vcsLine(visibleMessages())) }
+
+    private fun vcsLine(visible: List<Message>): VcsLine? {
+        if (!vcsInHeader) return null
+        val folder = headerFolder(headerLine, currentState.directory)
+        return when (inRepository) {
+            true -> VcsLine(folder, branch?.current, changedFiles)
+            false -> agentEditedFiles(visible).takeIf { it > 0 }?.let { VcsLine(folder, null, it, agentEdits = true) }
+            null -> null
+        }
+    }
+
+    /** Distinct files the agent's edit, write and patch tools changed. */
+    private fun agentEditedFiles(visible: List<Message>): Int = visible.asSequence()
+        .filterIsInstance<Message.Assistant>()
+        .flatMap { it.parts }
+        .filterIsInstance<Part.Tool>()
+        .filter { it.status == ToolStatus.Completed }
+        .flatMap { it.diffs }
+        .mapTo(HashSet()) { it.path }
+        .size
+
+    private fun refreshMcps() {
+        if (currentState.mcps == null || currentState.directory.isEmpty()) return
+        mcpJob?.cancel()
+        updateState { it.copy(mcps = it.mcps?.copy(loading = true, error = null)) }
+        val directory = currentState.directory
+        mcpJob = viewModelScope.launch {
+            mcps.list(directory).fold(
+                onSuccess = { servers -> updateState { it.copy(mcps = it.mcps?.copy(servers = servers, loading = false)) } },
+                onFailure = { error ->
+                    updateState { it.copy(mcps = it.mcps?.copy(loading = false, error = error.toUiText())) }
+                },
+            )
+        }
+    }
+
+    private fun setMcpConnected(name: String, connected: Boolean) {
+        if (currentState.mcps?.servers?.none { it.name == name } != false || !changingMcps.add(name)) return
+        val directory = currentState.directory
+        updateState { it.copy(mcps = it.mcps?.copy(changing = changingMcps.toSet())) }
+        viewModelScope.launch {
+            try {
+                mcps.setConnected(directory, name, connected).onFailure { error ->
+                    sendEffect(ChatEffect.ShowMessage(error.toUiText()))
+                }
+            } finally {
+                changingMcps.remove(name)
+                updateState { it.copy(mcps = it.mcps?.copy(changing = changingMcps.toSet())) }
+            }
+            // A successful HTTP response need not mean connected (e.g. OAuth is required).
+            refreshMcps()
+        }
+    }
+
+    private fun compact() {
+        if (currentState.compacting) return
+        compactRequestedWith = messages.count { it is Message.Notice && it.kind == NoticeKind.Compaction }
+        updateState { it.copy(compacting = true) }
+        viewModelScope.launch {
+            chat.compact(sessionId).fold(
+                onSuccess = { scheduleReload() },
+                onFailure = { error ->
+                    compactRequestedWith = null
+                    updateState { it.copy(compacting = false) }
+                    sendEffect(ChatEffect.ShowMessage(error.toUiText()))
+                },
+            )
+        }
+    }
+
+    /** `/reload`: the server reads its config again; the pickers and `/` list follow. */
+    private fun reloadServer() {
+        if (serverJob?.isActive == true) return
+        sendEffect(ChatEffect.ShowMessage(UiText.Resource(Res.string.chat_reloading)))
+        serverJob = viewModelScope.launch {
+            chat.reloadServer().fold(
+                onSuccess = {
+                    refreshCatalog()
+                    scheduleReload()
+                    sendEffect(ChatEffect.ShowMessage(UiText.Resource(Res.string.chat_reloaded)))
+                },
+                onFailure = { error -> sendEffect(ChatEffect.ShowMessage(error.toUiText())) },
+            )
+        }
+    }
+
+    /**
+     * `/restart`: restarts `opencode service` on the host, then waits until the server answers
+     * with a new process id (or comes back after going down) and reloads the chat.
+     */
+    private fun restartServer() {
+        if (serverJob?.isActive == true) return
+        serverJob = viewModelScope.launch {
+            val before = chat.serverPid().getOrNull()
+            chat.restartServer(currentState.directory).onFailure { error ->
+                sendEffect(ChatEffect.ShowMessage(error.toUiText()))
+                return@launch
+            }
+            sendEffect(ChatEffect.ShowMessage(UiText.Resource(Res.string.chat_restarting)))
+            var wentDown = false
+            var back = false
+            for (attempt in 1..RESTART_POLLS) {
+                delay(RESTART_POLL_MS)
+                val pid = chat.serverPid().getOrNull()
+                if (pid == null) {
+                    wentDown = true
+                } else if (wentDown || (before != null && pid != before)) {
+                    back = true
+                    break
+                }
+            }
+            if (back) {
+                refreshCatalog()
+                scheduleReload()
+                sendEffect(ChatEffect.ShowMessage(UiText.Resource(Res.string.chat_restarted)))
+            } else {
+                sendEffect(ChatEffect.ShowMessage(UiText.Resource(Res.string.chat_restart_timeout)))
+            }
+        }
+    }
+
+    /** Reads agents, models and `/` commands again, bypassing the catalog cache. */
+    private suspend fun refreshCatalog() {
+        val directory = currentState.directory
+        catalog.invalidateAll()
+        if (directory.isBlank()) return
+        catalogJob?.cancel()
+        coroutineScope {
+            val agents = async { catalog.agents(directory) }
+            val models = async { catalog.models(directory) }
+            val commands = async { catalog.commands(directory) }
+            val agentList = agents.await().getOrNull()?.selectablePrimary()
+            val modelList = models.await().getOrNull()
+            val commandList = commands.await().getOrNull()
+            updateState {
+                it.copy(
+                    agents = agentList ?: it.agents,
+                    models = modelList ?: it.models,
+                    commands = commandList ?: it.commands,
+                )
+            }
+        }
+        rebuild()
+    }
+
+    private fun moveToBackground() {
+        val work = currentState.backgroundable ?: return
+        movedToBackground += work.key
+        updateState { it.copy(backgroundable = null) }
+        viewModelScope.launch {
+            chat.background(sessionId).onFailure { error ->
+                movedToBackground -= work.key
+                rebuild()
+                sendEffect(ChatEffect.ShowMessage(error.toUiText()))
+            }
+        }
+    }
+
+    private fun stop() {
+        if (currentState.stopping) return
+        updateState { it.copy(stopping = true) }
+        viewModelScope.launch {
+            chat.interrupt(sessionId).onFailure { error ->
+                updateState { it.copy(stopping = false) }
+                sendEffect(ChatEffect.ShowMessage(error.toUiText()))
+            }
+        }
+    }
+
+    private fun selectAgent(agent: String) {
+        if (agent == currentState.agent) return
+        if (selectionApply == SelectionApply.NextMessage) {
+            pendingAgent = agent.takeIf { it != sessionAgent }
+            // Like OpenCode Desktop, an agent with a configured model brings it along unless one was picked.
+            if (!modelPicked) {
+                pendingModel = configuredModel(agent)?.takeIf { pendingAgent != null && it != sessionModel }
+            }
+            showSelection()
+            return
+        }
+        // A choice left pending before the setting changed gives way to this one.
+        pendingAgent = null
+        val previous = sessionAgent
+        sessionSelection(agent, null)
+        viewModelScope.launch {
+            chat.switchAgent(sessionId, agent).onFailure { error ->
+                if (sessionAgent == agent) sessionAgent = previous
+                showSelection()
+                sendEffect(ChatEffect.ShowMessage(error.toUiText()))
+            }
+        }
+    }
+
+    /** The model [agent] is configured with on the server, when it is available. */
+    private fun configuredModel(agent: String): ModelRef? {
+        val model = currentState.agents.firstOrNull { it.id == agent }?.model ?: return null
+        return model.takeIf { currentState.models.any { it.ref.key == model.key } }
+    }
+
+    private fun selectModel(model: ModelRef) {
+        val previous = currentState.model
+        if (currentState.closeModelPickerOnSelect) updateState { it.copy(modelSheetOpen = false) }
+        // Picking the same model again keeps its variant; another model starts from its default.
+        if (model.key != previous?.key) switchModel(model.copy(variant = null))
+    }
+
+    /** Changes the reasoning level of the current model; the sheet stays open. */
+    private fun selectVariant(variant: String?) {
+        val current = currentState.model ?: return
+        if (variant != current.variant) switchModel(current.copy(variant = variant))
+    }
+
+    private fun switchModel(model: ModelRef) {
+        if (selectionApply == SelectionApply.NextMessage) {
+            pendingModel = model.takeIf { it != sessionModel }
+            modelPicked = pendingModel != null
+            showSelection()
+            return
+        }
+        pendingModel = null
+        val previous = sessionModel
+        sessionSelection(null, model)
+        viewModelScope.launch {
+            chat.switchModel(sessionId, model).onFailure { error ->
+                if (sessionModel == model) sessionModel = previous
+                showSelection()
+                sendEffect(ChatEffect.ShowMessage(error.toUiText()))
+            }
+        }
+    }
+
+    /**
+     * The agent and model reported by the server; null keeps what was known. A selection picked
+     * but not sent yet stays shown over them.
+     */
+    private fun sessionSelection(agent: String?, model: ModelRef?) {
+        if (agent != null) sessionAgent = agent
+        if (model != null) sessionModel = model
+        if (pendingAgent == sessionAgent) pendingAgent = null
+        if (pendingModel == sessionModel) pendingModel = null
+        showSelection()
+    }
+
+    /** Shows the agent and model the next prompt will use. */
+    private fun showSelection() {
+        if (pendingModel == null) modelPicked = false
+        updateState { it.copy(agent = pendingAgent ?: sessionAgent, model = pendingModel ?: sessionModel) }
+    }
+
+    /**
+     * Runs before a prompt, command or shell command. When [apply] is set, the selection picked
+     * in the composer is applied in OpenCode Desktop's order: the agent, then [settle] when
+     * given (committing a staged revert, which would otherwise delete the model switch), then
+     * the model. What was applied stops being pending, so after a failure only the rest is
+     * applied on the next try. Like Desktop, only a steered prompt or command applies it: a
+     * queued one must not reconfigure the work it waits behind, and a shell command runs with
+     * the session's selection, so the choice stays pending for the next steered prompt.
+     */
+    private suspend fun prepareSend(apply: Boolean, settle: (suspend () -> Result<Unit>)?): Result<Unit> {
+        if (!apply) return settle?.invoke() ?: Result.success(Unit)
+        pendingAgent?.let { agent ->
+            chat.switchAgent(sessionId, agent).onFailure { return Result.failure(it) }
+            sessionSelection(agent, null)
+        }
+        settle?.invoke()?.onFailure { return Result.failure(it) }
+        pendingModel?.let { model ->
+            chat.switchModel(sessionId, model).onFailure { return Result.failure(it) }
+            sessionSelection(null, model)
+        }
+        return Result.success(Unit)
+    }
+
+    /** A prompt went out: its model becomes the most recently used one. */
+    private fun sent() {
+        sessionModel?.let(recents::used)
+        updateState { it.copy(recentModels = recentModels()) }
+    }
+
+    /**
+     * After a message reached the server, closes the keyboard when the setting asks to; never over
+     * a new message typed while it was sending. A failed send keeps the text and the keyboard.
+     */
+    private fun hideKeyboardIfWanted() {
+        if (currentState.hideKeyboardAfterSend && currentState.draft.isEmpty()) sendEffect(ChatEffect.HideKeyboard)
+    }
+
+    /** Whether [directory] is a repository, asking only when the header has not found out yet. */
+    private suspend fun isRepository(directory: String): Boolean =
+        inRepository ?: (vcs.branch(directory).getOrNull() != null)
+
+    /** Loads [scope] into the changes sheet; files of the same scope stay shown while it reloads. */
+    private fun loadChanges(scope: ChangesScope) {
+        changesJob?.cancel()
+        updateState { s ->
+            val kept = s.changes?.takeIf { it.scope == scope }?.files
+            s.copy(changes = ChangesPanel(scope, files = kept, loading = true))
+        }
+        val directory = currentState.directory
+        changesJob = viewModelScope.launch {
+            val result = if (scope == ChangesScope.Folder) {
+                vcs.workingChanges(directory).onSuccess { files ->
+                    // Read together with the header count: both show the same files.
+                    if (vcsInHeader && inRepository == true) {
+                        changedFiles = files.size
+                        showVcs()
+                    }
+                }
+            } else {
+                chat.changes(sessionId, scope)
+            }
+            // The server computes session diffs only inside a repository: elsewhere the edits
+            // recorded by the agent's tools are what is known.
+            val fromTranscript = scope != ChangesScope.Folder && result.getOrNull()?.isEmpty() == true &&
+                transcriptChanges(visibleMessages(), lastTurn = scope == ChangesScope.LastTurn).isNotEmpty() &&
+                !isRepository(directory)
+            val files = if (fromTranscript) {
+                Result.success(transcriptChanges(visibleMessages(), lastTurn = scope == ChangesScope.LastTurn))
+            } else {
+                result
+            }
+            updateState { s ->
+                val panel = s.changes ?: return@updateState s
+                s.copy(
+                    changes = files.fold(
+                        onSuccess = { panel.copy(files = it, loading = false, error = null, fromTranscript = fromTranscript) },
+                        onFailure = { panel.copy(loading = false, error = it.toUiText()) },
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun reply(requestId: String, decision: PermissionDecision) {
+        if (currentState.replyingPermission != null) return
+        updateState { it.copy(replyingPermission = requestId) }
+        viewModelScope.launch {
+            chat.replyPermission(sessionId, requestId, decision).fold(
+                onSuccess = {
+                    updateState { s -> s.copy(replyingPermission = null, permissions = s.permissions.filterNot { it.id == requestId }) }
+                },
+                onFailure = { error ->
+                    updateState { it.copy(replyingPermission = null) }
+                    sendEffect(ChatEffect.ShowMessage(error.toUiText()))
+                    refreshPermissions()
+                },
+            )
+        }
+    }
+
+    private companion object {
+        const val RELOAD_DEBOUNCE_MS = 400L
+        const val RESTART_POLL_MS = 1_000L
+        const val RESTART_POLLS = 90
+        const val SHELL_ENDED = "session.shell.ended"
+        const val LOCAL_MATCH_WINDOW = 10
+        const val SUGGEST_DEBOUNCE_MS = 150L
+        const val RUNNING_POLL_MS = 15_000L
+        const val RUNNING_SHEET_POLL_MS = 5_000L
+        const val RUNNING_EVENT_DEBOUNCE_MS = 1_000L
+
+        /** Sessions scanned for recently used models. */
+        const val RECENT_SESSIONS = 30
+
+        /** Newest messages cached for the neighbors in the list: about a screen of transcript. */
+        const val NEIGHBOR_MESSAGES = 50
+    }
+}
+
+/** Id prefix of prompts sent from here that the server has not acknowledged yet. */
+internal const val LOCAL_PREFIX = "local-"
+
+/** The uploaded images of a prompt, as its transcript row shows them. */
+private fun List<PromptAttachment>.sentImages(): List<ImageAttachment> = mapNotNull { attachment ->
+    val mime = attachment.mime?.takeIf { it.startsWith("image/") }
+    if (attachment.mention != null || mime == null || !attachment.uri.startsWith("data:", ignoreCase = true)) null
+    else ImageAttachment(attachment.name, mime, attachment.uri)
+}
+
+private fun Set<String>.toggle(id: String, present: Boolean): Set<String> = if (present) this + id else this - id
+
+/** Where an image of the viewer comes from, to fetch it when the cache dropped it. */
+private sealed interface PreviewSource {
+    data class Prompt(val messageId: String, val index: Int) : PreviewSource
+    data class Tool(val messageId: String, val callId: String, val index: Int) : PreviewSource
+
+    /** An attachment of the composer: always here. */
+    data object Local : PreviewSource
+}

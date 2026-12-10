@@ -1,0 +1,636 @@
+package io.github.beppe2880.opencodemobile.feature.chat
+
+import androidx.compose.runtime.Immutable
+import io.github.beppe2880.opencodemobile.core.domain.Agent
+import io.github.beppe2880.opencodemobile.core.domain.AppSettings
+import io.github.beppe2880.opencodemobile.core.domain.AttachedImageSize
+import io.github.beppe2880.opencodemobile.core.domain.ChangesScope
+import io.github.beppe2880.opencodemobile.core.domain.ChatHeaderLine
+import io.github.beppe2880.opencodemobile.core.domain.ChatHeaderStyle
+import io.github.beppe2880.opencodemobile.core.domain.ChatSwipe
+import io.github.beppe2880.opencodemobile.core.domain.Command
+import io.github.beppe2880.opencodemobile.core.domain.ConnectionState
+import io.github.beppe2880.opencodemobile.core.domain.FileDiff
+import io.github.beppe2880.opencodemobile.core.domain.Form
+import io.github.beppe2880.opencodemobile.core.domain.FormAnswer
+import io.github.beppe2880.opencodemobile.core.domain.McpServer
+import io.github.beppe2880.opencodemobile.core.domain.ModelInfo
+import io.github.beppe2880.opencodemobile.core.domain.ModelRef
+import io.github.beppe2880.opencodemobile.core.domain.PermissionDecision
+import io.github.beppe2880.opencodemobile.core.domain.PermissionRequest
+import io.github.beppe2880.opencodemobile.core.domain.PromptAttachment
+import io.github.beppe2880.opencodemobile.core.domain.PromptDelivery
+import io.github.beppe2880.opencodemobile.core.domain.QueuedPrompt
+import io.github.beppe2880.opencodemobile.core.domain.RunningCommand
+import io.github.beppe2880.opencodemobile.core.domain.RunningWork
+import io.github.beppe2880.opencodemobile.core.domain.SwipeSensitivity
+import io.github.beppe2880.opencodemobile.core.domain.ToolMediaSize
+import io.github.beppe2880.opencodemobile.core.ui.text.UiText
+
+@Immutable
+data class ChatState(
+    val sessionId: String = "",
+    val title: String = "",
+    /** The rename dialog is open. */
+    val renaming: Boolean = false,
+    /** The delete confirmation is open. */
+    val deleting: Boolean = false,
+    /** Pinned to the top of the session list on this device. */
+    val pinned: Boolean = false,
+    val exportOpen: Boolean = false,
+    val exportFormat: TranscriptFormat = TranscriptFormat.Markdown,
+    val exporting: Boolean = false,
+    val exportPhase: ExportPhase = ExportPhase.PreparingFile,
+    val exportFraction: Float? = null,
+    val muted: Boolean = false,
+    /** The session is in the server's archive. */
+    val archived: Boolean = false,
+    /** The server supports archiving sessions. */
+    val archiveSupported: Boolean = true,
+    val directory: String = "",
+    val projectId: String = "",
+    val movingToWorktree: String? = null,
+    val agent: String? = null,
+    val model: ModelRef? = null,
+    val items: List<ChatItem> = emptyList(),
+    val loading: Boolean = true,
+    val error: UiText? = null,
+    val running: Boolean = false,
+    val connection: ConnectionState = ConnectionState.Connected,
+    val draft: String = "",
+    /** Grows when the composer should take the focus and open the keyboard (a quote was added). */
+    val composerFocus: Int = 0,
+    val delivery: PromptDelivery = PromptDelivery.Steer,
+    val btwMode: Boolean = false,
+    val btw: BtwState? = null,
+    val btwOpen: Boolean = false,
+    val sending: Boolean = false,
+    val stopping: Boolean = false,
+    val permissions: List<PermissionRequest> = emptyList(),
+    val replyingPermission: String? = null,
+    /** Permission requests start folded into a bar (setting). */
+    val permissionsCollapsedByDefault: Boolean = false,
+    /** Requests whose folding differs from [permissionsCollapsedByDefault] (see [isPermissionCollapsed]). */
+    val toggledPermissions: Set<String> = emptySet(),
+    val agents: List<Agent> = emptyList(),
+    val models: List<ModelInfo> = emptyList(),
+    val recentModels: List<ModelRef> = emptyList(),
+    val modelSheetOpen: Boolean = false,
+    val closeModelPickerOnSelect: Boolean = true,
+    /** Row keys whose expansion differs from the default (see [ChatEvent.Toggle]). */
+    val toggled: Set<String> = emptySet(),
+    /** Absolute expansion choices for groups (see [ChatEvent.SetGroupExpanded]). */
+    val groupExpansion: Map<String, Boolean> = emptyMap(),
+    val expandToolsByDefault: Boolean = false,
+    /** Which running work stays open (settings); null when following is off. */
+    val live: LiveFollow? = LiveFollow(),
+    /** Lines of tool output before "Show more" (setting). */
+    val outputPreviewLines: Int = 12,
+    /** Steps followed live stay open after the answer (setting). */
+    val keepLiveStepsOpen: Boolean = false,
+    /** Transcript text size relative to the system one (setting). */
+    val chatTextScale: Float = 1f,
+    /** An opened tool group shows each tool's output (setting). */
+    val showToolDetails: Boolean = true,
+    /** Tool rows wrap long commands and paths (setting). */
+    val showFullCommands: Boolean = false,
+    /** How big images read by tools show under their row (setting). */
+    val toolMediaSize: ToolMediaSize = ToolMediaSize.Medium,
+    /** How big the images attached to a prompt show above its bubble (setting). */
+    val attachedImageSize: AttachedImageSize = AttachedImageSize.Medium,
+    val showCost: Boolean = true,
+    val agentColorOutline: Boolean = true,
+    /** A sent message closes the keyboard (setting). */
+    val hideKeyboardAfterSend: Boolean = false,
+    /** Undo focuses the message box with its prompt; off it lets go of the keyboard (setting). */
+    val openKeyboardAfterUndo: Boolean = true,
+    /** The microphone button of the composer (setting). */
+    val dictation: Boolean = true,
+    /** Uploaded files and picked `@` mentions for the next prompt. */
+    val attachments: List<PromptAttachment> = emptyList(),
+    /** `@` file or `/` command completions for the end of the draft. */
+    val suggestions: List<Suggestion> = emptyList(),
+    val commands: List<Command> = emptyList(),
+    /** Pending questions; the first one is shown with [formAnswers]. */
+    val forms: List<Form> = emptyList(),
+    val formAnswers: Map<String, FormAnswer> = emptyMap(),
+    val submittingForm: Boolean = false,
+    /** Questions start folded into a bar (setting); folding keeps [formAnswers]. */
+    val questionsCollapsedByDefault: Boolean = false,
+    /** Questions whose folding differs from [questionsCollapsedByDefault] (see [isFormCollapsed]). */
+    val toggledForms: Set<String> = emptySet(),
+    /** Messages hidden by a staged revert; 0 when none. */
+    val revertedCount: Int = 0,
+    val reverting: Boolean = false,
+    val forking: Boolean = false,
+    val creatingSession: Boolean = false,
+    /** Availability of the existing undo/redo commands, also offered by the header menu. */
+    val canUndo: Boolean = false,
+    val canRedo: Boolean = false,
+    /** Blocking work the user can move to the background; the hint shows once it runs long. */
+    val backgroundable: BackgroundableWork? = null,
+    /** Context the next step will use; null before the first reply or right after a compaction. */
+    val context: ContextUsage? = null,
+    val compacting: Boolean = false,
+    /** Neighbors in the session list, reached by swiping right (previous) or left (next). */
+    val previousSession: SessionPeek? = null,
+    val nextSession: SessionPeek? = null,
+    /** What a horizontal swipe does (setting). */
+    val swipe: ChatSwipe = ChatSwipe.SessionDrawer,
+    /** How easily the [ChatSwipe.SessionDrawer] swipe starts pulling the chat list (setting). */
+    val swipeSensitivity: SwipeSensitivity = SwipeSensitivity.Medium,
+    /** The server transcript has been loaded at least once (cached content may show before). */
+    val synced: Boolean = false,
+    /** Older history may exist above the oldest loaded message. */
+    val hasOlder: Boolean = true,
+    val loadingOlder: Boolean = false,
+    /** The last older page failed; the top of the transcript offers to retry. */
+    val olderFailed: Boolean = false,
+    /** Full-screen image open over the chat. */
+    val preview: ImagePreview? = null,
+    /** Images picked in the transcript to copy or share; null outside image selection. */
+    val imageSelection: Set<ChatImageRef>? = null,
+    /** The selected images are being fetched or handed to the system. */
+    val exportingImages: Boolean = false,
+    /**
+     * Tool calls ([ToolMedia.fetchKey]) whose files were fetched in this chat, successfully or
+     * not: their images that still have no content show as file chips.
+     */
+    val toolMediaLoaded: Set<String> = emptySet(),
+    /** Where the user left this chat last time; null opens it at the bottom. */
+    val savedScroll: ScrollMemory.Anchor? = null,
+    /** Prompts queued to run after the current work, oldest first; shown above the composer. */
+    val queued: List<QueuedPrompt> = emptyList(),
+    /** The sheet of files the session changed; null while closed. */
+    val changes: ChangesPanel? = null,
+    val mcps: McpPanel? = null,
+    val work: RunningWork = RunningWork(),
+    val unassignedCommands: List<RunningCommand> = emptyList(),
+    val workOpen: Boolean = false,
+    val workLoading: Boolean = true,
+    val workError: UiText? = null,
+    val workOutput: Map<String, String> = emptyMap(),
+    val workOutputErrors: Map<String, UiText> = emptyMap(),
+    val stoppingCommands: Set<String> = emptySet(),
+    /** The command whose Stop waits for confirmation; null when none. */
+    val confirmingStop: String? = null,
+    /** Child sessions (subagents) being interrupted. */
+    val stoppingAgents: Set<String> = emptySet(),
+    /** The subagent whose Stop waits for confirmation; null when none. */
+    val confirmingStopAgent: String? = null,
+    /** What a "Stop all" waiting for confirmation stops; null when none. */
+    val confirmingStopAll: StopAllTarget? = null,
+    /** Server clock minus device clock, for elapsed times of server timestamps. */
+    val clockOffsetMs: Long = 0L,
+    /** Chips above the composer count what runs (setting). */
+    val runningChips: Boolean = true,
+    /** The list or item the running chips opened; null when closed. */
+    val runningPanel: RunningPanel? = null,
+    /** The branch line under the title; null while unknown, empty or turned off (setting). */
+    val vcs: VcsLine? = null,
+    /** How the header line is written (setting). */
+    val headerStyle: ChatHeaderStyle = ChatHeaderStyle.Icons,
+    /** The folder is a repository: the changes sheet offers its uncommitted changes. */
+    val folderChanges: Boolean = false,
+) {
+    val uploads: List<PromptAttachment> get() = attachments.filter { it.mention == null }
+
+    /** The draft is a `!command` for the session's shell. */
+    val isShell: Boolean get() = Completions.shell(draft) != null
+    val isBtw: Boolean get() = btwMode || Completions.slash(draft.trim())?.name == "btw"
+    val canSend: Boolean get() = when {
+        sending || reverting || creatingSession -> false
+        isBtw -> btw?.loading != true && attachments.isEmpty() && draft.isNotBlank()
+        isShell -> !Completions.shell(draft).isNullOrEmpty()
+        else -> draft.isNotBlank() || uploads.isNotEmpty()
+    }
+    val modelLabel: ModelLabel? get() = model?.let(models::labelFor)
+
+    fun isExpanded(key: String, defaultExpanded: Boolean = false): Boolean = (key in toggled) != defaultExpanded
+
+    fun isPermissionCollapsed(requestId: String): Boolean = (requestId in toggledPermissions) != permissionsCollapsedByDefault
+
+    fun isFormCollapsed(formId: String): Boolean = (formId in toggledForms) != questionsCollapsedByDefault
+}
+
+/** Transient side conversation, never included in the transcript or saved on disk. */
+data class BtwState(
+    val question: String = "",
+    val answer: String? = null,
+    val loading: Boolean = false,
+    val error: UiText? = null,
+)
+
+/** The display settings of the chat; shared by the chat and its preview in Settings. */
+internal fun ChatState.withSettings(s: AppSettings): ChatState = copy(
+    expandToolsByDefault = s.expandToolsByDefault,
+    live = LiveFollow.of(s),
+    showFullCommands = s.showFullCommands,
+    showToolDetails = s.showToolDetails,
+    toolMediaSize = s.toolMediaSize,
+    attachedImageSize = s.attachedImageSize,
+    outputPreviewLines = s.outputPreviewLines,
+    keepLiveStepsOpen = s.keepLiveStepsOpen,
+    chatTextScale = s.chatTextScale,
+    showCost = s.showCost,
+    swipe = s.chatSwipe,
+    swipeSensitivity = s.swipeSensitivity,
+    agentColorOutline = s.agentColorOutline,
+    hideKeyboardAfterSend = s.hideKeyboardAfterSend,
+    openKeyboardAfterUndo = s.openKeyboardAfterUndo,
+    closeModelPickerOnSelect = s.closeModelPickerOnSelect,
+    dictation = s.dictation,
+    permissionsCollapsedByDefault = s.permissionsCollapsed,
+    questionsCollapsedByDefault = s.questionsCollapsed,
+    headerStyle = s.chatHeaderStyle,
+    runningChips = s.runningChips,
+    workOpen = workOpen && !s.runningChips,
+    runningPanel = runningPanel?.takeIf { s.runningChips || it.item != null },
+)
+
+/** The folder name of the header line, when [line] includes it. */
+internal fun headerFolder(line: ChatHeaderLine, directory: String): String? =
+    folderName(directory).takeIf { line == ChatHeaderLine.FolderBranchFiles }
+
+data class SessionPeek(val id: String, val title: String)
+
+/**
+ * A section of the running list that can be stopped at once: the subagents, or the commands
+ * attributed to this session (never the unassigned ones).
+ */
+enum class RunningGroup { Agents, Commands }
+
+/** What a "Stop all" stops: every item of one [Group], or [Everything] that runs. */
+sealed interface StopAllTarget {
+    data class Group(val group: RunningGroup) : StopAllTarget
+
+    /** The subagents and the commands of this session (never the unassigned ones). */
+    data object Everything : StopAllTarget
+}
+
+/**
+ * The project's [folder] name (null when the setting leaves it out), [branch] (null on a
+ * detached HEAD) and its [files] with uncommitted changes. Outside a repository there is no
+ * branch and [files] only counts what the agent edited ([agentEdits]): changes made by shell
+ * commands are not known.
+ */
+data class VcsLine(val folder: String?, val branch: String?, val files: Int, val agentEdits: Boolean = false)
+
+/** The icon before a part of the header line in the [ChatHeaderStyle.Icons] style. */
+internal enum class VcsIcon { Folder, Branch, Changes, Edits }
+
+/** One part of the header line: [icon] (only in the icons style) and its [text]. */
+internal data class VcsPart(val icon: VcsIcon?, val text: String)
+
+/** The header line split where it may shrink: the [folder] first, then the [rest]. */
+internal data class VcsText(val folder: VcsPart?, val rest: List<VcsPart>)
+
+/**
+ * The words of the header line, resolved for its file count: the count alone ([count]),
+ * short ("4 files", "4 agent edits") and full ("4 files changed", "4 files edited by the
+ * agent"); [folderDescription] and [branchDescription] name the parts for screen readers.
+ */
+internal data class VcsStrings(
+    val detached: String,
+    val detachedShort: String,
+    val count: String,
+    val filesShort: String,
+    val filesFull: String,
+    val editsShort: String,
+    val editsFull: String,
+    val folderDescription: String,
+    val branchDescription: String,
+)
+
+/** The header line in [style]; outside a repository there is no branch, only the agent's edits. */
+internal fun VcsLine.text(style: ChatHeaderStyle, strings: VcsStrings): VcsText {
+    val icons = style == ChatHeaderStyle.Icons
+    val branchText = when {
+        agentEdits -> null
+        branch != null -> branch
+        style == ChatHeaderStyle.Full -> strings.detached
+        else -> strings.detachedShort
+    }
+    val filesText = when {
+        files == 0 -> null
+        icons -> strings.count
+        style == ChatHeaderStyle.Short -> if (agentEdits) strings.editsShort else strings.filesShort
+        else -> if (agentEdits) strings.editsFull else strings.filesFull
+    }
+    return VcsText(
+        folder = folder?.let { VcsPart(VcsIcon.Folder.takeIf { icons }, it) },
+        rest = listOfNotNull(
+            branchText?.let { VcsPart(VcsIcon.Branch.takeIf { icons }, it) },
+            filesText?.let { VcsPart((if (agentEdits) VcsIcon.Edits else VcsIcon.Changes).takeIf { icons }, it) },
+        ),
+    )
+}
+
+/** One sentence for screen readers, the same in every style: "Folder app, Branch main, 4 files changed". */
+internal fun VcsLine.description(strings: VcsStrings): String = listOfNotNull(
+    strings.folderDescription.takeIf { folder != null },
+    strings.branchDescription.takeUnless { agentEdits },
+    (if (agentEdits) strings.editsFull else strings.filesFull).takeIf { files > 0 },
+).joinToString(", ")
+
+/** The last segment of [directory], `/` or `\\` separated; the directory itself when it has none. */
+internal fun folderName(directory: String): String =
+    directory.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\').ifEmpty { directory }
+
+data class McpPanel(
+    val servers: List<McpServer>? = null,
+    val loading: Boolean = true,
+    val error: UiText? = null,
+    val changing: Set<String> = emptySet(),
+)
+
+/** Changed files of [scope]; [files] is null until first loaded, and kept while it refreshes. */
+data class ChangesPanel(
+    val scope: ChangesScope,
+    val files: List<FileDiff>? = null,
+    val loading: Boolean = true,
+    val error: UiText? = null,
+    /** Outside a repository: the files the agent's tools edited, read from the transcript. */
+    val fromTranscript: Boolean = false,
+)
+
+/**
+ * Images shown full screen, opened at [index]: those of one prompt, one tool group or the
+ * composer, so swiping goes to the others.
+ */
+data class ImagePreview(
+    val images: List<PreviewImage>,
+    val index: Int = 0,
+    /** Opened from image selection: every selectable image of the chat, one per page, to pick in the viewer too. */
+    val selectable: List<ChatImageRef>? = null,
+)
+
+/**
+ * One image of the viewer; [dataUri] is null while it is fetched or when that [failed]. Images
+ * of the transcript have their [messageId] and can be copied or shared; composer ones have none.
+ */
+data class PreviewImage(val name: String?, val dataUri: String?, val failed: Boolean = false, val messageId: String? = null)
+
+/** An image of the transcript that can be selected: one sent with a prompt or returned by a tool. */
+sealed interface ChatImageRef {
+    val messageId: String
+
+    data class Prompt(override val messageId: String, val index: Int) : ChatImageRef
+    data class Tool(override val messageId: String, val callId: String, val index: Int) : ChatImageRef
+}
+
+/** A completion offered above the composer. */
+sealed interface Suggestion {
+    val key: String
+
+    data class File(val path: String) : Suggestion {
+        override val key: String get() = "file:$path"
+    }
+
+    data class Slash(val name: String, val description: UiText?) : Suggestion {
+        override val key: String get() = "cmd:$name"
+    }
+}
+
+/** Catalog names for [ref]; raw IDs when the model is not in the catalog (e.g. disabled). */
+fun List<ModelInfo>.labelFor(ref: ModelRef): ModelLabel =
+    firstOrNull { it.ref.key == ref.key }?.let { ModelLabel(it.name, it.providerName) }
+        ?: ModelLabel(ref.id, ref.providerId)
+
+/** The outcome of reading files from a picker, the pasteboard or the keyboard. */
+sealed interface AttachmentReadResult {
+    /** The files that could be read; [skipped] ones could not be read and were left out. */
+    data class Success(val attachments: List<PromptAttachment>, val skipped: Int = 0) : AttachmentReadResult
+
+    /** Nothing could be read: the files were unsupported, unreadable or too large. */
+    data object Failed : AttachmentReadResult
+
+    /** A paste found no image on the clipboard. */
+    data object NoImage : AttachmentReadResult
+}
+
+/** Folds one entry per offered file, null for one that could not be read, into a result. */
+fun List<PromptAttachment?>.toReadResult(): AttachmentReadResult {
+    val attachments = filterNotNull()
+    val skipped = size - attachments.size
+    return if (attachments.isEmpty()) AttachmentReadResult.Failed else AttachmentReadResult.Success(attachments, skipped)
+}
+
+sealed interface ChatEvent {
+    data class ExportSheet(val open: Boolean) : ChatEvent
+    data class SelectExportFormat(val format: TranscriptFormat) : ChatEvent
+    data class Export(val save: Boolean) : ChatEvent
+    data object ExportFailed : ChatEvent
+    data object ExportReady : ChatEvent
+    data object ExportCancelled : ChatEvent
+    data class ExportFileProgress(val completed: Long, val total: Long) : ChatEvent
+    data class SetMuted(val muted: Boolean, val untilFinished: Boolean = false) : ChatEvent
+
+    /** Archives the session or restores it from the archive. */
+    data class SetArchived(val archived: Boolean) : ChatEvent
+
+    /** Starts a fresh chat in the same folder, like /new, without consuming the draft. */
+    data object NewSession : ChatEvent
+
+    /** Runs the existing /undo behavior. */
+    data object Undo : ChatEvent
+    data class Visible(val visible: Boolean) : ChatEvent
+    data class RunningSheet(val open: Boolean) : ChatEvent
+    data object RefreshRunning : ChatEvent
+    data class StopCommand(val id: String) : ChatEvent
+    data object ConfirmStopCommand : ChatEvent
+    data object DismissStopCommand : ChatEvent
+
+    /** Interrupts one subagent's child session; this session keeps running. */
+    data class StopAgent(val sessionId: String) : ChatEvent
+    data object ConfirmStopAgent : ChatEvent
+    data object DismissStopAgent : ChatEvent
+
+    /** Stops every running item of [target]; always asks for confirmation first. */
+    data class StopAll(val target: StopAllTarget) : ChatEvent {
+        constructor(group: RunningGroup) : this(StopAllTarget.Group(group))
+    }
+    data object ConfirmStopAll : ChatEvent
+    data object DismissStopAll : ChatEvent
+
+    /** Opens the list of a running chip above the composer; null closes it. */
+    data class ShowRunningList(val group: RunningGroup?) : ChatEvent
+
+    /** Opens one running item of the chips in its sheet. */
+    data class ShowRunningItem(val group: RunningGroup, val id: String) : ChatEvent
+    data object CloseRunningItem : ChatEvent
+    data object Retry : ChatEvent
+    data class DraftChanged(val text: String) : ChatEvent
+
+    /** "Ask" on selected transcript text: a quote line in the composer, ready for the question. */
+    data class Quote(val text: String) : ChatEvent
+    data class DeliveryChanged(val delivery: PromptDelivery) : ChatEvent
+    data object Send : ChatEvent
+    data class BtwMode(val selected: Boolean) : ChatEvent
+    data class BtwOpen(val open: Boolean) : ChatEvent
+    data class BtwQuestion(val text: String) : ChatEvent
+    data object AskBtw : ChatEvent
+
+    /** Discards the side question and its answer. */
+    data object DismissBtw : ChatEvent
+    data object Stop : ChatEvent
+
+    /** Moves the running shell command or subagent to the background (TUI ctrl+b). */
+    data object MoveToBackground : ChatEvent
+
+    /** Summarizes the history to free context (`/compact`). */
+    data object Compact : ChatEvent
+
+    /** Opens a subagent's child session. */
+    data class OpenSession(val sessionId: String) : ChatEvent
+
+    /** Opens a file of the server read-only; [path] is absolute or relative to the session folder. */
+    data class OpenFile(val path: String) : ChatEvent
+
+    /** Replaces this chat with a neighbor in the session list (swipe); only with [ChatSwipe.SwitchChats]. */
+    data class SwitchSession(val sessionId: String) : ChatEvent
+
+    /** The user scrolled near the oldest loaded message. */
+    data object LoadOlder : ChatEvent
+
+    /** The transcript scrolled; null once back at the bottom. */
+    data class ScrollMoved(val anchor: ScrollMemory.Anchor?) : ChatEvent
+
+    /** Flips a row relative to its default expansion. */
+    data class Toggle(val key: String) : ChatEvent
+
+    /** Sets a group's expansion regardless of its default or live follow. */
+    data class SetGroupExpanded(val key: String, val expanded: Boolean) : ChatEvent
+    data class SelectAgent(val agent: String) : ChatEvent
+    data class ModelSheet(val open: Boolean) : ChatEvent
+    data class SelectModel(val model: ModelRef) : ChatEvent
+
+    /** Reasoning level of the current model; null is its default. */
+    data class SelectVariant(val variant: String?) : ChatEvent
+    data class ReplyPermission(val requestId: String, val decision: PermissionDecision) : ChatEvent
+
+    /** Folds a permission card into a bar or opens it again; nothing is sent to the server. */
+    data class CollapsePermission(val requestId: String, val collapsed: Boolean) : ChatEvent
+    data object Back : ChatEvent
+
+    /** Files read from the system pickers, ready to send. */
+    data class AddAttachments(val attachments: List<PromptAttachment>) : ChatEvent
+
+    /** The outcome of a read from a picker, the pasteboard or the keyboard. */
+    data class ReadAttachments(val result: AttachmentReadResult) : ChatEvent
+    data class RemoveAttachment(val uri: String) : ChatEvent
+
+    /** Opens an attachment of the composer full screen. */
+    data class PreviewAttachment(val uri: String) : ChatEvent
+
+    /** Opens the [index]th image of a sent prompt full screen. */
+    data class OpenImage(val messageId: String, val index: Int) : ChatEvent
+
+    /** Opens the [index]th image tool call [callId] of [messageId] returned full screen. */
+    data class OpenToolImage(val messageId: String, val callId: String, val index: Int) : ChatEvent
+
+    /** A card of a tool's image is on screen without its content: fetch the call's files. */
+    data class LoadToolMedia(val messageId: String, val callId: String) : ChatEvent
+
+    /** The viewer shows its [index]th image: fetched when the cache dropped it. */
+    data class PreviewPage(val index: Int) : ChatEvent
+    data object ClosePreview : ChatEvent
+
+    /** A long press on an image of the transcript: starts image selection with it, or toggles it while selecting. */
+    data class SelectImage(val image: ChatImageRef) : ChatEvent
+
+    /** A tap on an image while selecting. */
+    data class ToggleImage(val image: ChatImageRef) : ChatEvent
+
+    /** Selects or deselects every image shown in the full-screen viewer. */
+    data class SelectAllImages(val all: Boolean) : ChatEvent
+
+    /** Selects or deselects only the images belonging to this transcript message. */
+    data class SelectMessageImages(val messageId: String, val all: Boolean) : ChatEvent
+    data object ExitImageSelection : ChatEvent
+
+    /** Opens the viewer on every selectable image, at the one tapped last (or the first selected), keeping the selection. */
+    data object ViewSelectedImages : ChatEvent
+
+    /** Copies (exactly one) or shares the selected images; missing payloads are fetched first. */
+    data class ExportSelectedImages(val mode: ImageExportMode) : ChatEvent
+
+    /** The system took the images of [ChatEffect.ExportImages] ([ok]) or could not. */
+    data class ImagesExported(val ok: Boolean) : ChatEvent
+    data class PickSuggestion(val suggestion: Suggestion) : ChatEvent
+
+    data class FormAnswerChanged(val key: String, val answer: FormAnswer?) : ChatEvent
+    data object SubmitForm : ChatEvent
+    data object DismissForm : ChatEvent
+
+    /** Folds the question card into a bar or opens it again; nothing is sent to the server. */
+    data class CollapseForm(val formId: String, val collapsed: Boolean) : ChatEvent
+
+    /** Undo [messageId] and everything after it; its text returns to the composer. */
+    data class Revert(val messageId: String) : ChatEvent
+    data object RestoreRevert : ChatEvent
+
+    /** Copies history before [messageId] with that prompt as draft; null copies the whole chat, like /fork. */
+    data class Fork(val messageId: String? = null) : ChatEvent
+
+    data object OpenChanges : ChatEvent
+
+    /** The header line was tapped: opens the folder or the session changes (setting). */
+    data class MoveWorktree(val directory: String) : ChatEvent
+    data object OpenMcps : ChatEvent
+
+    /** Pins the session to the top of the session list, or unpins it. */
+    data class SetPinned(val pinned: Boolean) : ChatEvent
+
+    /** Opens the rename dialog for this chat. */
+    data object RequestRename : ChatEvent
+    data class ConfirmRename(val title: String) : ChatEvent
+
+    /** Opens the delete confirmation for this chat. */
+    data object RequestDelete : ChatEvent
+    data object ConfirmDelete : ChatEvent
+    data object DismissDialog : ChatEvent
+
+    data object OpenProviders : ChatEvent
+    data object ProvidersConnected : ChatEvent
+    data object CloseMcps : ChatEvent
+    data object RefreshMcps : ChatEvent
+    data class SetMcpConnected(val name: String, val connected: Boolean) : ChatEvent
+    data object OpenTerminal : ChatEvent
+    data object CloseChanges : ChatEvent
+
+    /** Shows another range in the open changes sheet, or reloads the current one. */
+    data class LoadChanges(val scope: ChangesScope) : ChatEvent
+
+    /** Delivers a queued prompt at the next step instead of after the current work. */
+    data class SteerQueued(val id: String) : ChatEvent
+
+    /** Takes a queued prompt back into the composer. */
+    data class EditQueued(val id: String) : ChatEvent
+    data class RemoveQueued(val id: String) : ChatEvent
+}
+
+sealed interface ChatEffect {
+    data class ExportTranscript(val file: TranscriptFile, val save: Boolean) : ChatEffect
+    data object OpenProviders : ChatEffect
+    data class ShowMessage(val message: UiText) : ChatEffect
+
+    /** Hands the original bytes of [images] to the clipboard or the share sheet. */
+    data class ExportImages(val images: List<PreviewImage>, val mode: ImageExportMode) : ChatEffect
+
+    /** Offers Undo after archiving or restoring the session. */
+    data class ShowArchiveUndo(val archived: Boolean) : ChatEffect
+    data object NavigateBack : ChatEffect
+    data object PromptSent : ChatEffect
+
+    /**
+     * A message reached the server with the hide keyboard setting on, or Undo restored a prompt
+     * with the open keyboard setting off: the message box lets go of the keyboard.
+     */
+    data object HideKeyboard : ChatEffect
+    data object BtwSent : ChatEffect
+    data class OpenSession(val sessionId: String) : ChatEffect
+    data class SwitchSession(val sessionId: String) : ChatEffect
+    data class OpenTerminal(val directory: String) : ChatEffect
+    data class OpenFile(val directory: String, val path: String) : ChatEffect
+}

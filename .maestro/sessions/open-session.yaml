@@ -1,0 +1,67 @@
+# With a saved server, searches the session list, opens the first result and returns.
+# Pass -e OC_SESSION_QUERY="<title words>" to pick a specific session.
+appId: io.github.beppe2880.opencodemobile.debug
+name: Sessions - search and open
+env:
+  OC_SESSION_QUERY: probe
+---
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible:
+      id: sessions_list
+    timeout: 15000
+- runFlow:
+    when:
+      visible:
+        id: notifications_intro_dialog
+    commands:
+      - tapOn:
+          id: notifications_intro_cancel_button
+- assertNotVisible:
+    id: sessions_search_field
+- assertVisible:
+    id: sessions_filters_button
+- tapOn:
+    id: sessions_search_button
+- assertVisible:
+    id: sessions_search_field
+# Let the keyboard finish opening: Back then hides it and the empty search closes.
+- waitForAnimationToEnd
+- pressKey: back
+- assertNotVisible:
+    id: sessions_search_field
+- tapOn:
+    id: sessions_search_button
+- assertVisible:
+    id: sessions_search_field
+- inputText: ${OC_SESSION_QUERY}
+- hideKeyboard
+- assertVisible:
+    id: sessions_search_field
+- extendedWaitUntil:
+    visible:
+      id: "session_row_.*"
+    timeout: 10000
+- tapOn:
+    id: "session_row_.*"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: chat_transcript
+    timeout: 15000
+- assertVisible:
+    id: chat_composer_field
+- takeScreenshot: .maestro/output/sessions-open-session
+- tapOn:
+    id: chat_back_button
+- assertVisible:
+    id: sessions_list
+- assertVisible:
+    id: sessions_search_field
+# Back clears the query and closes the search before leaving the list.
+- pressKey: back
+- assertNotVisible:
+    id: sessions_search_field
+- assertVisible:
+    id: sessions_list

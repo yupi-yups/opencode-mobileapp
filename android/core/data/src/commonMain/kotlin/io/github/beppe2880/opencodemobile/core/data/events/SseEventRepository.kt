@@ -1,0 +1,183 @@
+package io.github.beppe2880.opencodemobile.core.data.events
+
+import io.github.beppe2880.opencodemobile.core.data.OpenCodeClients
+import io.github.beppe2880.opencodemobile.core.data.cache.ListCache
+import io.github.beppe2880.opencodemobile.core.data.server.ServerRoutes
+import io.github.beppe2880.opencodemobile.core.domain.ConnectionState
+import io.github.beppe2880.opencodemobile.core.domain.EventRepository
+import io.github.beppe2880.opencodemobile.core.domain.OpenCodeError
+import io.github.beppe2880.opencodemobile.core.domain.ServerEvent
+import io.github.beppe2880.opencodemobile.core.domain.ServerProfile
+import io.github.beppe2880.opencodemobile.core.domain.ServerRepository
+import io.github.beppe2880.opencodemobile.core.network.OpenCodeClient
+import io.github.beppe2880.opencodemobile.core.network.mapping.toDomain
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.launch
+import kotlin.random.Random
+
+/**
+ * One shared `/api/event` connection for the active server while the app is visible (or
+ * [keepAliveInBackground] is on) and at least one collector exists. Failed, stalled or closed streams reconnect with jittered
+ * exponential backoff, cut short when a network becomes available; every successful
+ * (re)connect emits [ServerEvent.Connected] so screens reload. A 401 sets
+ * [ConnectionState.Unauthorized] and stops retrying until the active server, its address or
+ * its secret changes (or the stream restarts, for example when the app returns to the foreground).
+ * A session deleted elsewhere also leaves the server's saved session lists, so it does not come
+ * back from [lists] at the next start.
+ *
+ * The server's address follows [routes]: checked when the stream starts, after each failure and
+ * a few times after the network changes ([networkRecheckMillis]); a new address restarts the
+ * stream on it. Each connection refreshes
+ * the server's known addresses from `/api/info`.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class SseEventRepository(
+    servers: ServerRepository,
+    private val clients: OpenCodeClients,
+    visibility: AppVisibility,
+    private val network: NetworkMonitor,
+    scope: CoroutineScope,
+    private val backoff: Backoff = Backoff(),
+    stopTimeoutMillis: Long = 5_000,
+    private val readTimeoutMillis: Long = OpenCodeClient.STREAM_READ_TIMEOUT_MILLIS,
+    private val lists: ListCache = ListCache.None,
+    private val routes: ServerRoutes = ServerRoutes.None,
+    /** When to check the routes after a network change, in milliseconds since the change. */
+    private val networkRecheckMillis: List<Long> = NETWORK_RECHECK_MILLIS,
+) : EventRepository {
+
+    private val _connection = MutableStateFlow(ConnectionState.Disconnected)
+    override val connection: StateFlow<ConnectionState> = _connection.asStateFlow()
+
+    private val keepAlive = MutableStateFlow(false)
+
+    override fun keepAliveInBackground(enabled: Boolean) {
+        keepAlive.value = enabled
+    }
+
+    override val events: Flow<ServerEvent> =
+        combine(servers.activeServer, visibility.isVisible, keepAlive) { server, visible, alive ->
+            server?.takeIf { visible || alive }
+        }
+            .distinctUntilChanged(::sameConnection)
+            .flatMapLatest { server -> if (server == null) emptyFlow() else reconnecting(server) }
+            .shareIn(scope, SharingStarted.WhileSubscribed(stopTimeoutMillis))
+
+    private fun reconnecting(server: ServerProfile): Flow<ServerEvent> = channelFlow {
+        // The gate collapses several network changes during one wait into the latest state.
+        val gate = NetworkGate(network)
+        gate.start(this)
+        // A switch of address restarts this stream (see sameConnection), so the result is not needed here.
+        launch {
+            routes.reroute(server.id)
+            network.connected.drop(1).filter { it }.collectLatest {
+                // A network can report before its routes work (Wi-Fi just joined): check a few
+                // times while it settles. A switch restarts this stream, which ends the checks.
+                var waited = 0L
+                for (at in networkRecheckMillis) {
+                    delay(at - waited)
+                    waited = at
+                    routes.reroute(server.id)
+                }
+            }
+        }
+        var attempt = 0
+        var refreshed = false
+        try {
+            while (true) {
+                gate.waitToAttempt()
+                _connection.value = if (attempt == 0) ConnectionState.Connecting else ConnectionState.Reconnecting
+                var opened = false
+                val failure = try {
+                    connectOnce(server, onOpen = {
+                        opened = true
+                        attempt = 0
+                        // Once per stream: a server that keeps dropping it must not get a request each time.
+                        if (!refreshed) {
+                            refreshed = true
+                            launch { routes.refresh(server.id) }
+                        }
+                    }).collect { send(it) }
+                    null
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    e
+                }
+                if (failure is OpenCodeError.Unauthorized) {
+                    _connection.value = ConnectionState.Unauthorized
+                    awaitCancellation()
+                }
+                // Any other failure, or the server closing the stream, schedules the next attempt.
+                _connection.value = ConnectionState.Reconnecting
+                // A stream that opened proves the route works; only a failed connection looks for another.
+                if (!opened && gate.online && routes.reroute(server.id)) awaitCancellation()
+                gate.waitAfterFailure(backoff.delayMillis(attempt++))
+            }
+        } finally {
+            gate.stop()
+        }
+    }.onCompletion { _connection.value = ConnectionState.Disconnected }
+
+    private fun connectOnce(server: ServerProfile, onOpen: () -> Unit): Flow<ServerEvent> = flow {
+        var open = false
+        clients.forProfile(server).events(readTimeoutMillis).collect { event ->
+            if (!open) {
+                open = true
+                onOpen()
+                _connection.value = ConnectionState.Connected
+                emit(ServerEvent.Connected)
+            }
+            val mapped = event.toDomain()?.takeUnless { it == ServerEvent.Connected } ?: return@collect
+            if (mapped is ServerEvent.SessionChanged && mapped.deleted) lists.removeSession(server.id, mapped.sessionId)
+            emit(mapped)
+        }
+    }
+
+    private fun sameConnection(a: ServerProfile?, b: ServerProfile?): Boolean =
+        a?.id == b?.id && a?.baseUrl == b?.baseUrl && a?.secret == b?.secret
+
+    private companion object {
+        val NETWORK_RECHECK_MILLIS = listOf(500L, 2_000L, 5_000L, 10_000L, 30_000L)
+    }
+}
+
+/**
+ * Exponential reconnect delay: [initialMillis] doubled per failed attempt, capped at [maxMillis],
+ * with "equal jitter" (a random value between half and all of it) so clients do not retry in step.
+ */
+internal class Backoff(
+    private val initialMillis: Long = 500,
+    private val maxMillis: Long = 10_000,
+    private val random: Random = Random.Default,
+) {
+    fun delayMillis(attempt: Int): Long {
+        val base = (initialMillis shl attempt.coerceAtMost(MAX_SHIFT)).coerceAtMost(maxMillis)
+        val half = base / 2
+        return half + random.nextLong(base - half + 1)
+    }
+
+    private companion object {
+        const val MAX_SHIFT = 16
+    }
+}

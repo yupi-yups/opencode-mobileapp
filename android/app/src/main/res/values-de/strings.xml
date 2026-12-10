@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <string name="notif_channel_running">Laufende Sitzungen</string>
+    <string name="notif_channel_attention">Wartet auf dich</string>
+    <string name="notif_channel_finished">Beendete Sitzungen</string>
+    <plurals name="notif_running_count">
+        <item quantity="one">%1$d Sitzung läuft</item>
+        <item quantity="other">%1$d Sitzungen laufen</item>
+    </plurals>
+    <string name="notif_activity_thinking">Denkt nach…</string>
+    <string name="notif_activity_writing">Schreibt…</string>
+    <string name="notif_activity_tool">Führt %1$s aus</string>
+    <string name="notif_activity_working">Arbeitet…</string>
+    <string name="notif_permission_text">Berechtigung erforderlich: %1$s</string>
+    <string name="notif_question_text">Frage: %1$s</string>
+    <string name="notif_allow_once">Einmal erlauben</string>
+    <string name="notif_reject">Ablehnen</string>
+    <string name="notif_finished">Fertig</string>
+    <string name="notif_failed">Fehlgeschlagen</string>
+    <string name="notif_interrupted">Gestoppt</string>
+    <string name="notif_untitled">Sitzung ohne Titel</string>
+    <string name="notif_reply_action">Antworten</string>
+    <string name="notif_reply_hint">Antwort eingeben</string>
+    <string name="notif_attention_public">Eine Sitzung wartet auf deine Antwort</string>
+    <string name="notif_reply_failed">Antwort konnte nicht gesendet werden. Öffne die Sitzung, um zu antworten.</string>
+    <string name="notif_reply_sent">Antwort gesendet</string>
+    <string name="notif_question_more">%1$s\nÖffne die App, um die übrigen Optionen zu sehen (%2$d).</string>
+    <string name="notif_intro_title">Benachrichtigungen zu deinen Sitzungen</string>
+    <string name="notif_intro_text">Während eine Sitzung läuft, bleibt die App im Hintergrund mit deinem Server verbunden, um dich zu benachrichtigen, wenn der Agent eine Berechtigung oder eine Antwort braucht und wenn er fertig ist. Eine Änderung kannst du direkt in der Benachrichtigung erlauben oder ablehnen.\n\nDie Benachrichtigungen kommen direkt von deinem Server, ohne weiteren Dienst dazwischen. Du kannst sie jederzeit in den Einstellungen ausschalten.</string>
+    <string name="notif_intro_allow">Erlauben</string>
+    <string name="notif_intro_later">Nicht jetzt</string>
+    <string name="voice_channel">Sprachaufnahme</string>
+    <string name="voice_recording_title">Sprachnachricht wird aufgenommen</string>
+    <string name="voice_recording_text">Tippe auf Stoppen, um sie im Nachrichtenfeld in Text umzuwandeln.</string>
+    <string name="voice_recording_stop">Stoppen</string>
+    <string name="widget_label">OpenCode-Sitzungen</string>
+    <string name="widget_description">Laufende und letzte Sitzungen sowie eine Schaltfläche, um eine neue zu starten.</string>
+    <string name="widget_new_session">Neu</string>
+    <string name="widget_refresh">Aktualisieren</string>
+    <string name="widget_not_connected">Nicht verbunden</string>
+    <string name="widget_no_server">Öffne die App, um eine Verbindung zu einem Server herzustellen.</string>
+    <string name="widget_empty">Noch keine Sitzungen. Tippe auf Neu, um eine zu starten.</string>
+    <string name="widget_offline">%1$s · offline, gespeicherte Sitzungen werden angezeigt</string>
+    <plurals name="widget_running">
+        <item quantity="one">%1$s · %2$d laufend</item>
+        <item quantity="other">%1$s · %2$d laufend</item>
+    </plurals>
+    <string name="widget_session_running">läuft</string>
+    <string name="widget_untitled">Neue Sitzung</string>
+    <string name="widget_preview_server">Mein Server · 1 laufend</string>
+    <string name="widget_preview_session">Login-Weiterleitung reparieren</string>
+    <string name="widget_preview_session_2">Dunklen Modus zu den Einstellungen hinzufügen</string>
+</resources>

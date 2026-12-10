@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tips_j_sessions_bulk_title">批量操作会话</string>
+    <string name="tips_j_sessions_bulk_body">长按会话将其选中，然后点按更多行。可一起置顶、静音或取消静音、归档、标为已读或未读或删除；仅选中一个时可重命名。返回即退出选择。未读标记仅保存在此设备上。</string>
+    <string name="tips_j_sessions_bulk_demo">长按一个会话；选中两行后，菜单在一次确认后将其删除。</string>
+    <string name="tips_j_hide_keyboard_title">发送后隐藏键盘</string>
+    <string name="tips_j_hide_keyboard_body">在 设置 → 消息框 中开启“发送后隐藏键盘”：消息发送后，键盘会关闭，方便你边看边读回复。点按消息框即可再次输入。如果发送失败，文本和键盘保持不变。</string>
+    <string name="tips_j_hide_keyboard_demo">输入并发送一条提示词；键盘滑走，回复在整个聊天中逐字显示。</string>
+    <string name="tips_j_hide_keyboard_prompt">为什么构建失败？</string>
+    <string name="tips_j_hide_keyboard_answer">测试 **ParserTest** 需要文件末尾有换行符。我已将其添加到 `fixtures/input.txt`，构建又通过了。</string>
+    <string name="tips_j_ios_demo_title">iPhone 和 iPad 上的离线演示</string>
+    <string name="tips_j_ios_demo_body">在 iPhone 和 iPad 上，同样可以在连接界面点按不使用服务器试用，浏览示例会话和预设回复。没有任何内容会离开你的设备。</string>
+    <string name="tips_j_app_lock_title">用面容或指纹锁定应用</string>
+    <string name="tips_j_app_lock_body">在 设置 → 安全 中开启“应用锁”：在显示你的会话前，OpenCode 会要求面容、指纹或设备密码。你可以选择何时再次询问：离开应用时和关闭屏幕时，立即或间隔几分钟后。在受信任的 Wi-Fi 网络上，或服务器位于本地网络时，应用无需询问即可打开。</string>
+    <string name="tips_j_app_lock_demo">应用返回时已锁定；点按“解锁”会打开系统验证，指纹验证后即可再次看到会话。</string>
+    <string name="tips_j_image_actions_title">复制和分享聊天图片</string>
+    <string name="tips_j_image_actions_body">在聊天中长按一张图片即可选择它，然后点按其他图片（包括其他消息或工具中的图片），一起分享。全选会选中聊天中的所有图片；只选中一张图片时可以复制。</string>
+    <string name="tips_j_compact_search_title">紧凑的会话搜索</string>
+    <string name="tips_j_compact_search_body">点按设置旁边的放大镜即可搜索。浏览结果时，搜索词会保持可见，筛选器也始终可从顶部栏打开。</string>
+    <string name="tips_j_compact_search_demo">点按顶部栏中的放大镜；搜索框打开，输入 checkout 后只剩下匹配的会话。</string>
+    <string name="tips_j_compact_search_placeholder">搜索会话</string>
+    <string name="tips_j_undo_keyboard_title">撤销后保持键盘收起</string>
+    <string name="tips_j_undo_keyboard_body">撤销会把消息放回消息框，并打开键盘，方便你编辑后重新发送。如果你只是撤销以回滚更改或阅读聊天，请在 设置 → 消息框 中关闭“撤销后打开键盘”：消息仍会留在消息框中，键盘保持收起。</string>
+    <string name="tips_j_undo_keyboard_demo">撤销一条消息；它的内容回到消息框中，键盘保持收起，聊天占满整个屏幕。</string>
+    <string name="tips_j_undo_keyboard_undo">从此处撤销</string>
+</resources>

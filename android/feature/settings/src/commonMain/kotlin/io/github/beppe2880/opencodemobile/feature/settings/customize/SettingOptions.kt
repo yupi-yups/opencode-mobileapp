@@ -1,0 +1,331 @@
+package io.github.beppe2880.opencodemobile.feature.settings.customize
+
+import io.github.beppe2880.opencodemobile.core.domain.AppSettings
+import io.github.beppe2880.opencodemobile.core.domain.ChatHeaderLine
+import io.github.beppe2880.opencodemobile.core.domain.ChatSwipe
+import io.github.beppe2880.opencodemobile.core.domain.SettingsPart
+import io.github.beppe2880.opencodemobile.core.domain.VoiceEngine
+import io.github.beppe2880.opencodemobile.core.domain.listBesideChat
+import io.github.beppe2880.opencodemobile.core.ui.platform.ScreenCapabilities
+import io.github.beppe2880.opencodemobile.core.ui.platform.shareTargetSupported
+import io.github.beppe2880.opencodemobile.core.ui.platform.wifiNameSupported
+
+/**
+ * One control of Settings. [fields] are the [AppSettings] properties it changes (a test checks
+ * that every property has one); [requires] is the switch that must be on for it to apply.
+ */
+enum class SettingOption(val fields: List<String>, val requires: SettingOption? = null) {
+    Theme(listOf("theme")),
+    OpenCodeTheme(listOf("openCodeTheme")),
+    TextSize(listOf("chatTextScale")),
+    HeaderLine(listOf("chatHeaderLine")),
+    HeaderStyle(listOf("chatHeaderStyle")),
+    HeaderOpens(listOf("headerOpens")),
+    ShowReasoning(listOf("showReasoning")),
+    GroupThoughts(listOf("groupThoughts")),
+    GroupActivity(listOf("groupActivity")),
+    ExpandTools(listOf("expandToolsByDefault")),
+    ToolDetails(listOf("showToolDetails")),
+    FullCommands(listOf("showFullCommands")),
+    ToolMediaSize(listOf("toolMediaSize")),
+    AttachedImageSize(listOf("attachedImageSize")),
+    OutputLines(listOf("outputPreviewLines")),
+    ShowCost(listOf("showCost")),
+    PermissionsCollapsed(listOf("permissionsCollapsed")),
+    QuestionsCollapsed(listOf("questionsCollapsed")),
+    RunningChips(listOf("runningChips")),
+    ConfirmStop(listOf("confirmStopCommand")),
+    FollowRunning(listOf("followRunningTools")),
+    KeepLiveOpen(listOf("keepLiveStepsOpen"), requires = FollowRunning),
+    LiveThinking(listOf("liveThinking"), requires = FollowRunning),
+    LiveShell(listOf("liveShell"), requires = FollowRunning),
+    LiveInterval(listOf("liveOutputIntervalMs"), requires = LiveShell),
+    LiveEdits(listOf("liveEdits"), requires = FollowRunning),
+    LiveReads(listOf("liveReads"), requires = FollowRunning),
+    LiveOther(listOf("liveOther"), requires = FollowRunning),
+    AgentOutline(listOf("agentColorOutline")),
+    HideKeyboardAfterSend(listOf("hideKeyboardAfterSend")),
+    OpenKeyboardAfterUndo(listOf("openKeyboardAfterUndo")),
+    Dictation(listOf("dictation")),
+    VoiceMode(listOf("voiceEngine"), requires = Dictation),
+    VoiceProvider(listOf("sttProvider", "sttBaseUrl"), requires = VoiceMode),
+    VoiceModel(listOf("sttModels"), requires = VoiceMode),
+
+    /** The provider's API key, kept in secure storage rather than in the settings. */
+    VoiceKey(emptyList(), requires = VoiceMode),
+    VoiceLanguage(listOf("sttLanguageHint"), requires = VoiceMode),
+    VoiceStyle(listOf("voiceRecordingStyle"), requires = VoiceMode),
+    VoiceHold(listOf("voiceHoldToRecord"), requires = VoiceMode),
+    SelectionApply(listOf("selectionApply")),
+    CloseModelPickerOnSelect(listOf("closeModelPickerOnSelect")),
+    NewChatModel(listOf("newChatModel")),
+    ShareMenu(listOf("showInShareMenu")),
+    ShareOpens(listOf("shareOpens"), requires = ShareMenu),
+    RunningInList(listOf("showRunningWorkInList")),
+    ProjectCards(listOf("projectCards")),
+    UnreadSessions(listOf("unreadSessions")),
+    SessionShortcuts(listOf("sessionShortcuts")),
+    SwipeChats(listOf("chatSwipe")),
+
+    /** Only with the chat list swipe ([ChatSwipe.SessionDrawer]). */
+    SwipeSensitivity(listOf("swipeSensitivity"), requires = SwipeChats),
+    SplitView(listOf("splitView")),
+
+    /** Its panel choice turns off the options of the list beside the chat. */
+    UnfoldedLayout(listOf("unfoldedLayout"), requires = SplitView),
+    ListWidth(listOf("listPaneFraction"), requires = UnfoldedLayout),
+    ListHandle(listOf("listPaneHandle"), requires = UnfoldedLayout),
+    BackShowsList(listOf("backShowsList"), requires = ListHandle),
+    UnfoldOpenChat(listOf("unfoldOpenChat"), requires = UnfoldedLayout),
+    FoldOpenChat(listOf("foldOpenChat"), requires = UnfoldedLayout),
+    ListSwipe(listOf("listSwipe"), requires = SplitView),
+    TerminalKeys(listOf("terminalKeys")),
+    TerminalKeyboard(listOf("terminalOpenKeyboard")),
+    TerminalFullscreen(listOf("terminalFullscreenByDefault")),
+    Notifications(listOf("notifications")),
+    NotifyPermissions(listOf("notifyPermissions"), requires = Notifications),
+    NotifyQuestions(listOf("notifyQuestions"), requires = Notifications),
+    NotifyFinished(listOf("notifyFinished"), requires = Notifications),
+    UpdateNotice(listOf("updateNotice")),
+    WhatsNewButton(listOf("whatsNewButton")),
+    AppLock(listOf("appLock")),
+
+    /** One choice: never, right away, or after some minutes in other apps. */
+    AppLockOnLeave(listOf("appLockOnLeave", "appLockAfterMinutes"), requires = AppLock),
+    AppLockOnScreenOff(listOf("appLockOnScreenOff", "appLockScreenOffMinutes"), requires = AppLock),
+
+    /** Android only: the name of the Wi-Fi network needs the location permission there. */
+    AppLockTrustedWifi(listOf("appLockTrustedWifi"), requires = AppLock),
+    AppLockTrustLocalServer(listOf("appLockTrustLocalServer"), requires = AppLock),
+    ;
+
+    /** The first part of its [area] that offers this option: where the Preview style opens it. */
+    val part: SettingsPart get() = SettingsPart.of(area).first { this in it.options }
+}
+
+/**
+ * Properties no option changes: the one-time notifications explanation, and how Settings itself
+ * looks (the edit marks and the preview size of the previews, the style picked at its top).
+ */
+internal val UNLISTED_FIELDS = setOf("notificationsIntroShown", "showEditMarks", "settingsStyle", "settingsPreviewFraction")
+
+/** Every option of this part of a preview, applying or not. */
+val SettingsPart.options: List<SettingOption>
+    get() = when (this) {
+        SettingsPart.Theme -> listOf(SettingOption.Theme, SettingOption.OpenCodeTheme)
+        // The theme also colors the markdown of answers.
+        SettingsPart.TextSize -> listOf(SettingOption.TextSize, SettingOption.OpenCodeTheme)
+        SettingsPart.Header -> listOf(SettingOption.HeaderLine, SettingOption.HeaderStyle, SettingOption.HeaderOpens)
+        // The images attached to a prompt show above its bubble, on the scale of those the agent reads.
+        SettingsPart.Messages -> listOf(SettingOption.TextSize, SettingOption.OpenCodeTheme, SettingOption.AttachedImageSize)
+        SettingsPart.Thoughts -> listOf(SettingOption.ShowReasoning, SettingOption.GroupThoughts, SettingOption.GroupActivity)
+        SettingsPart.Tools -> listOf(
+            SettingOption.ExpandTools,
+            SettingOption.ToolDetails,
+            SettingOption.FullCommands,
+            SettingOption.ToolMediaSize,
+            SettingOption.OutputLines,
+            SettingOption.GroupActivity,
+        )
+        SettingsPart.Activity -> listOf(
+            SettingOption.GroupActivity,
+            SettingOption.ShowReasoning,
+            SettingOption.GroupThoughts,
+            SettingOption.ExpandTools,
+            SettingOption.ToolDetails,
+            SettingOption.FullCommands,
+            SettingOption.ToolMediaSize,
+            SettingOption.OutputLines,
+        )
+        SettingsPart.Footer -> listOf(SettingOption.ShowCost)
+        // Everything above the composer: the pending cards and the running chips.
+        SettingsPart.PendingCards -> listOf(SettingOption.PermissionsCollapsed, SettingOption.QuestionsCollapsed, SettingOption.RunningChips)
+        SettingsPart.RunningLine -> listOf(SettingOption.ConfirmStop)
+        SettingsPart.LiveStep -> listOf(SettingOption.FollowRunning, SettingOption.KeepLiveOpen)
+        SettingsPart.LiveThinking -> listOf(SettingOption.LiveThinking)
+        SettingsPart.LiveShell -> listOf(SettingOption.LiveShell, SettingOption.LiveInterval, SettingOption.OutputLines)
+        SettingsPart.LiveEdits -> listOf(SettingOption.LiveEdits)
+        SettingsPart.LiveReads -> listOf(SettingOption.LiveReads)
+        SettingsPart.LiveOther -> listOf(SettingOption.LiveOther)
+        SettingsPart.ComposerBox -> listOf(
+            SettingOption.AgentOutline,
+            SettingOption.HideKeyboardAfterSend,
+            SettingOption.OpenKeyboardAfterUndo,
+            SettingOption.Dictation,
+        )
+        SettingsPart.VoiceInput -> VOICE_OPTIONS
+        SettingsPart.SelectionTiming -> listOf(SettingOption.SelectionApply, SettingOption.CloseModelPickerOnSelect, SettingOption.AgentOutline)
+        // Sharing from other apps opens the new chat sheet: the live demo reaches sharing there.
+        SettingsPart.NewChat -> listOf(SettingOption.NewChatModel, SettingOption.ShareMenu, SettingOption.ShareOpens)
+        SettingsPart.ShareTarget -> listOf(SettingOption.ShareMenu, SettingOption.ShareOpens)
+        // The running work the rows count, and stopping it.
+        SettingsPart.SessionRows -> listOf(
+            SettingOption.RunningInList,
+            SettingOption.ProjectCards,
+            SettingOption.UnreadSessions,
+            SettingOption.SessionShortcuts,
+            SettingOption.ConfirmStop,
+        )
+        SettingsPart.SwipeChats -> listOf(SettingOption.SwipeChats, SettingOption.SwipeSensitivity)
+        SettingsPart.SplitView -> LARGE_SCREEN_OPTIONS
+        SettingsPart.KeyBar -> listOf(SettingOption.TerminalKeys, SettingOption.TerminalKeyboard)
+        SettingsPart.TerminalKeyboard -> listOf(SettingOption.TerminalKeyboard)
+        SettingsPart.TerminalFullscreen -> listOf(SettingOption.TerminalFullscreen)
+        SettingsPart.NotificationShade -> listOf(SettingOption.Notifications)
+        SettingsPart.PermissionNotification -> listOf(SettingOption.NotifyPermissions)
+        SettingsPart.QuestionNotification -> listOf(SettingOption.NotifyQuestions)
+        SettingsPart.FinishedNotification -> listOf(SettingOption.NotifyFinished)
+        SettingsPart.UpdateNotice -> listOf(SettingOption.UpdateNotice, SettingOption.WhatsNewButton)
+        SettingsPart.LockScreen -> APP_LOCK_OPTIONS
+    }
+
+/** The app lock, when it asks again and where it does not, in the order Settings lists them. */
+val APP_LOCK_OPTIONS: List<SettingOption> = listOf(
+    SettingOption.AppLock,
+    SettingOption.AppLockOnLeave,
+    SettingOption.AppLockOnScreenOff,
+    SettingOption.AppLockTrustedWifi,
+    SettingOption.AppLockTrustLocalServer,
+)
+
+/** The microphone and what turns the voice into text, in the order Settings lists them. */
+val VOICE_OPTIONS: List<SettingOption> = listOf(
+    SettingOption.Dictation,
+    SettingOption.VoiceMode,
+    SettingOption.VoiceProvider,
+    SettingOption.VoiceModel,
+    SettingOption.VoiceKey,
+    SettingOption.VoiceLanguage,
+    SettingOption.VoiceStyle,
+    SettingOption.VoiceHold,
+)
+
+/** The list beside the chat, folding and unfolding, the divider and the swipe, in the order Settings lists them. */
+val LARGE_SCREEN_OPTIONS: List<SettingOption> = listOf(
+    SettingOption.SplitView,
+    SettingOption.UnfoldedLayout,
+    SettingOption.ListWidth,
+    SettingOption.UnfoldOpenChat,
+    SettingOption.FoldOpenChat,
+    SettingOption.ListHandle,
+    SettingOption.BackShowsList,
+    SettingOption.ListSwipe,
+)
+
+/**
+ * Whether the option changes anything with [settings]: a folder path alone has no style (the
+ * initial Diff tab applies to the Diff button, so it stays), and the kinds of a switched off feature are hidden. [notificationsOn] is the
+ * notification switch together with the system permission.
+ */
+fun SettingOption.appliesTo(settings: AppSettings, notificationsOn: Boolean = settings.notifications): Boolean = when (this) {
+    SettingOption.HeaderStyle -> settings.chatHeaderLine != ChatHeaderLine.Folder
+    SettingOption.KeepLiveOpen, SettingOption.LiveThinking, SettingOption.LiveShell, SettingOption.LiveEdits,
+    SettingOption.LiveReads, SettingOption.LiveOther,
+    -> settings.followRunningTools
+    SettingOption.LiveInterval -> settings.followRunningTools && settings.liveShell
+    SettingOption.UnfoldedLayout, SettingOption.ListSwipe -> settings.splitView
+    SettingOption.ListWidth, SettingOption.ListHandle, SettingOption.UnfoldOpenChat, SettingOption.FoldOpenChat -> settings.listBesideChat
+    SettingOption.BackShowsList -> settings.listBesideChat && settings.listPaneHandle
+    SettingOption.NotifyPermissions, SettingOption.NotifyQuestions, SettingOption.NotifyFinished -> notificationsOn
+    SettingOption.VoiceMode -> settings.dictation
+    SettingOption.VoiceProvider, SettingOption.VoiceModel, SettingOption.VoiceKey, SettingOption.VoiceLanguage,
+    SettingOption.VoiceStyle, SettingOption.VoiceHold,
+    ->
+        settings.dictation && settings.voiceEngine == VoiceEngine.Cloud
+    SettingOption.ShareMenu -> supported
+    SettingOption.ShareOpens -> supported && settings.showInShareMenu
+    SettingOption.SwipeSensitivity -> settings.chatSwipe == ChatSwipe.SessionDrawer
+    SettingOption.AppLockOnLeave, SettingOption.AppLockOnScreenOff, SettingOption.AppLockTrustedWifi,
+    SettingOption.AppLockTrustLocalServer,
+    -> settings.appLock
+    else -> true
+}
+
+/** Words search also finds the option by in every language, besides its translated texts. */
+internal val SettingOption.searchKeywords: List<String>
+    get() = when (this) {
+        SettingOption.OpenCodeTheme -> listOf("theme", "colors", "opencode", "markdown")
+        SettingOption.ToolMediaSize -> listOf("screenshot", "image", "picture", "preview")
+        SettingOption.AttachedImageSize -> listOf("attachment", "image", "picture", "photo", "screenshot", "thumbnail", "size")
+        SettingOption.CloseModelPickerOnSelect -> listOf("model", "picker", "reasoning", "default", "close")
+        SettingOption.HideKeyboardAfterSend -> listOf("keyboard", "send", "hide", "close", "focus")
+        SettingOption.OpenKeyboardAfterUndo -> listOf("keyboard", "undo", "revert", "open", "focus", "composer")
+        SettingOption.SwipeChats -> listOf("swipe", "gesture", "drawer", "sidebar")
+        SettingOption.SplitView, SettingOption.UnfoldedLayout -> listOf("split", "tablet", "foldable", "wide", "sidebar")
+        SettingOption.UnfoldOpenChat, SettingOption.FoldOpenChat -> listOf("fold", "unfold", "foldable", "split")
+        SettingOption.ListSwipe -> listOf("swipe", "gesture", "sidebar", "split")
+        SettingOption.SwipeSensitivity -> listOf("swipe", "sensitivity", "gesture", "drawer", "threshold")
+        SettingOption.UnreadSessions -> listOf("unread", "read", "dot", "group", "viewed")
+        SettingOption.ProjectCards -> listOf("project", "filter", "cards", "chips", "folder")
+        SettingOption.SessionShortcuts -> listOf("bulk", "selection", "toolbar", "overflow", "shortcuts", "pin", "rename", "delete")
+        // "Check for updates" is under this choice.
+        SettingOption.UpdateNotice -> listOf("check", "update", "version", "release", "changelog")
+        SettingOption.WhatsNewButton -> listOf("tips", "whats new", "features", "changelog", "button")
+        SettingOption.AppLock -> listOf("lock", "security", "privacy", "biometric", "face id", "touch id", "fingerprint", "passcode", "pin")
+        SettingOption.AppLockOnLeave -> listOf("lock", "timeout", "leave", "background", "minutes", "away")
+        SettingOption.AppLockOnScreenOff -> listOf("lock", "screen", "off", "sleep", "minutes")
+        SettingOption.AppLockTrustedWifi -> listOf("lock", "wifi", "wi-fi", "network", "trusted", "home", "ssid")
+        SettingOption.AppLockTrustLocalServer -> listOf("lock", "lan", "local", "network", "server", "trusted", "home")
+        else -> emptyList()
+    }
+
+/** Whether the option exists on this platform: nothing can be shared to the iOS app yet, nor can it read the Wi-Fi name. */
+val SettingOption.supported: Boolean
+    get() = when (this) {
+        SettingOption.ShareMenu, SettingOption.ShareOpens -> shareTargetSupported
+        SettingOption.AppLockTrustedWifi -> wifiNameSupported
+        else -> true
+    }
+
+/** What folding and unfolding do with an open chat: only foldables have them. */
+val FOLDING_OPTIONS: List<SettingOption> = listOf(SettingOption.UnfoldOpenChat, SettingOption.FoldOpenChat)
+
+/**
+ * Whether the option can be shown on this device: it exists on this platform ([supported]), the
+ * large screen ones where the app can get a wide window, and those about folding on foldables.
+ */
+fun SettingOption.availableOn(screen: ScreenCapabilities): Boolean {
+    if (!supported) return false
+    return when (this) {
+        in FOLDING_OPTIONS -> screen.foldable
+        in LARGE_SCREEN_OPTIONS -> screen.largeScreen
+        else -> true
+    }
+}
+
+/**
+ * Whether the preview shows this part with [settings]: grouped thinking and tools make one row,
+ * and hidden reasoning has no row. Its options stay reachable to bring it back.
+ */
+fun SettingsPart.shownWith(settings: AppSettings): Boolean = when (this) {
+    SettingsPart.Thoughts -> settings.showReasoning && !settings.groupActivity
+    SettingsPart.Tools -> !settings.groupActivity
+    SettingsPart.Activity -> settings.groupActivity
+    else -> true
+}
+
+/**
+ * The parts the real screens mark for the live demo's edit mode (with `Modifier.editable`), and
+ * so the options it reaches. The others have no element of their own on the real screens: the
+ * theme and swiping concern whole screens, running steps and notifications only exist while an
+ * agent works or the app is in the background. Their options stay in the list and the previews.
+ */
+val EDIT_MODE_PARTS: List<SettingsPart> = listOf(
+    SettingsPart.Header,
+    SettingsPart.RunningLine,
+    SettingsPart.Messages,
+    SettingsPart.Thoughts,
+    SettingsPart.Tools,
+    SettingsPart.Activity,
+    SettingsPart.Footer,
+    SettingsPart.PendingCards,
+    SettingsPart.ComposerBox,
+    SettingsPart.VoiceInput,
+    SettingsPart.SelectionTiming,
+    SettingsPart.SessionRows,
+    SettingsPart.NewChat,
+    SettingsPart.SplitView,
+    SettingsPart.UpdateNotice,
+    SettingsPart.KeyBar,
+    SettingsPart.TerminalFullscreen,
+)

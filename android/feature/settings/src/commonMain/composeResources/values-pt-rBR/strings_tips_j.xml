@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tips_j_sessions_bulk_title">Ações em lote nas sessões</string>
+    <string name="tips_j_sessions_bulk_body">Mantenha uma sessão pressionada para selecioná-la e toque em outras linhas. Fixe, silencie ou reative, arquive, marque como lida ou não lida ou exclua várias de uma vez; renomeie quando apenas uma estiver selecionada. Voltar sai da seleção. As marcas de não lida ficam neste dispositivo.</string>
+    <string name="tips_j_sessions_bulk_demo">Uma sessão é pressionada; duas linhas são selecionadas e o menu as exclui após uma confirmação.</string>
+    <string name="tips_j_hide_keyboard_title">Ocultar o teclado após enviar</string>
+    <string name="tips_j_hide_keyboard_body">Ative Ocultar o teclado após enviar em Configurações → Caixa de mensagem: depois que uma mensagem é enviada, o teclado fecha para você ler a resposta conforme ela chega. Toque na caixa de mensagem para digitar de novo. Se o envio falhar, o texto e o teclado permanecem.</string>
+    <string name="tips_j_hide_keyboard_demo">Um prompt é digitado e enviado; o teclado desliza para fora e a resposta aparece em streaming sobre todo o chat.</string>
+    <string name="tips_j_hide_keyboard_prompt">Por que a compilação falha?</string>
+    <string name="tips_j_hide_keyboard_answer">O teste **ParserTest** espera uma quebra de linha no final. Eu a adicionei a `fixtures/input.txt` e a compilação volta a passar.</string>
+    <string name="tips_j_ios_demo_title">A demonstração offline no iPhone e no iPad</string>
+    <string name="tips_j_ios_demo_body">No iPhone e no iPad também, toque em Testar sem servidor na tela Conectar para explorar sessões de exemplo e respostas roteirizadas. Nada sai do seu dispositivo.</string>
+    <string name="tips_j_app_lock_title">Bloqueie o app com rosto ou impressão digital</string>
+    <string name="tips_j_app_lock_body">Ative o Bloqueio do app em Configurações → Segurança: o OpenCode pede seu rosto, uma impressão digital ou a senha do aparelho antes de mostrar suas sessões. Escolha quando ele pede de novo: ao sair do app e ao desligar a tela, na hora ou depois de alguns minutos. Em redes Wi-Fi confiáveis, ou com o servidor na sua rede local, ele abre sem pedir.</string>
+    <string name="tips_j_app_lock_demo">O app volta bloqueado; Desbloquear abre o pedido do sistema e uma impressão digital mostra as sessões de novo.</string>
+    <string name="tips_j_image_actions_title">Copie e compartilhe imagens do chat</string>
+    <string name="tips_j_image_actions_body">Toque e segure uma imagem no chat para selecioná-la, depois toque em outras imagens, até de outras mensagens ou ferramentas, e compartilhe todas juntas. Selecionar tudo escolhe todas as imagens do chat; Copiar funciona quando só uma imagem está selecionada.</string>
+    <string name="tips_j_compact_search_title">Busca compacta de sessões</string>
+    <string name="tips_j_compact_search_body">Toque na lupa ao lado de Configurações para buscar. O termo da busca continua visível enquanto você percorre os resultados, e os filtros ficam sempre disponíveis na barra superior.</string>
+    <string name="tips_j_compact_search_demo">A lupa da barra superior é tocada; o campo de busca se abre e, ao digitar checkout, só a sessão correspondente continua na lista.</string>
+    <string name="tips_j_compact_search_placeholder">Buscar sessões</string>
+    <string name="tips_j_undo_keyboard_title">Manter o teclado fechado após Desfazer</string>
+    <string name="tips_j_undo_keyboard_body">Desfazer devolve a mensagem para a caixa de mensagem e abre o teclado para você editar e reenviar. Desative Abrir o teclado após Desfazer em Configurações → Caixa de mensagem quando desfizer apenas para reverter mudanças ou ler o chat: a mensagem continua esperando na caixa de mensagem, com o teclado fechado.</string>
+    <string name="tips_j_undo_keyboard_demo">Uma mensagem é desfeita; o texto volta para a caixa de mensagem enquanto o teclado fica fechado e o chat ocupa a tela inteira.</string>
+    <string name="tips_j_undo_keyboard_undo">Desfazer a partir daqui</string>
+</resources>

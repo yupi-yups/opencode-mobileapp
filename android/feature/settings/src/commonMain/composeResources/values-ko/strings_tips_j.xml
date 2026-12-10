@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tips_j_sessions_bulk_title">세션 일괄 작업</string>
+    <string name="tips_j_sessions_bulk_body">세션을 길게 눌러 선택한 다음 다른 행을 탭하세요. 함께 고정, 음소거/음소거 해제, 보관, 읽음/읽지 않음 표시 또는 삭제할 수 있고, 하나만 선택하면 이름을 바꿀 수 있습니다. 뒤로 가면 선택이 해제됩니다. 읽지 않음 표시는 이 기기에만 저장됩니다.</string>
+    <string name="tips_j_sessions_bulk_demo">세션을 길게 누르고 두 행을 선택한 뒤 메뉴에서 한 번 확인하여 삭제합니다.</string>
+    <string name="tips_j_hide_keyboard_title">전송 후 키보드 숨기기</string>
+    <string name="tips_j_hide_keyboard_body">설정 → 메시지 상자에서 '전송 후 키보드 숨기기'를 켜면, 메시지를 보낸 뒤 키보드가 닫혀 답변이 스트리밍되는 동안 읽을 수 있습니다. 메시지 상자를 탭하면 다시 입력할 수 있습니다. 전송에 실패하면 텍스트와 키보드는 그대로 유지됩니다.</string>
+    <string name="tips_j_hide_keyboard_demo">프롬프트를 입력해 보내면 키보드가 밀려 사라지고, 답변이 채팅 전체에 스트리밍됩니다.</string>
+    <string name="tips_j_hide_keyboard_prompt">빌드가 왜 실패하나요?</string>
+    <string name="tips_j_hide_keyboard_answer">**ParserTest** 테스트는 끝에 줄바꿈이 있어야 합니다. `fixtures/input.txt`에 줄바꿈을 추가했더니 빌드가 다시 통과합니다.</string>
+    <string name="tips_j_ios_demo_title">iPhone과 iPad에서 하는 오프라인 데모</string>
+    <string name="tips_j_ios_demo_body">iPhone과 iPad에서도 연결 화면의 서버 없이 사용해 보기를 탭하면 샘플 세션과 미리 정해진 응답을 둘러볼 수 있습니다. 어떤 데이터도 기기 밖으로 나가지 않습니다.</string>
+    <string name="tips_j_app_lock_title">얼굴이나 지문으로 앱 잠그기</string>
+    <string name="tips_j_app_lock_body">설정 → 보안에서 앱 잠금을 켜면, 세션을 표시하기 전에 얼굴, 지문 또는 기기 잠금 코드를 요청합니다. 다시 묻는 시점을 고를 수 있습니다. 앱을 떠날 때와 화면을 끌 때, 바로 또는 몇 분 후에 묻도록 설정할 수 있습니다. 신뢰할 수 있는 Wi-Fi 네트워크에서, 또는 서버가 로컬 네트워크에 있을 때는 묻지 않고 열립니다.</string>
+    <string name="tips_j_app_lock_demo">앱으로 돌아오면 잠겨 있고, 잠금 해제를 누르면 시스템 인증이 열리며 지문으로 세션이 다시 표시됩니다.</string>
+    <string name="tips_j_image_actions_title">채팅 이미지 복사 및 공유</string>
+    <string name="tips_j_image_actions_body">채팅에서 이미지를 길게 눌러 선택한 다음, 다른 메시지나 도구의 이미지도 탭해서 함께 공유하세요. 모두 선택은 채팅의 모든 이미지를 선택하며, 복사는 이미지를 하나만 선택했을 때 사용할 수 있습니다.</string>
+    <string name="tips_j_compact_search_title">간결한 세션 검색</string>
+    <string name="tips_j_compact_search_body">설정 옆의 돋보기를 눌러 검색하세요. 결과를 둘러보는 동안에도 검색어는 계속 표시되며, 필터는 상단 바에서 언제든 사용할 수 있습니다.</string>
+    <string name="tips_j_compact_search_demo">상단 바의 돋보기를 탭하면 검색창이 열리고, checkout을 입력하면 일치하는 세션만 남습니다.</string>
+    <string name="tips_j_compact_search_placeholder">세션 검색</string>
+    <string name="tips_j_undo_keyboard_title">되돌리기 후 키보드를 닫아 두기</string>
+    <string name="tips_j_undo_keyboard_body">되돌리기를 하면 메시지가 메시지 상자로 돌아가고 키보드가 열려 수정한 뒤 다시 보낼 수 있습니다. 변경 사항만 되돌리거나 채팅을 읽으려는 경우에는 설정 → 메시지 상자에서 '되돌리기 후 키보드 열기'를 끄세요. 메시지는 메시지 상자에 남고 키보드는 닫힌 상태로 유지됩니다.</string>
+    <string name="tips_j_undo_keyboard_demo">메시지를 되돌리면 내용이 메시지 상자로 돌아가고, 키보드는 닫힌 채로 채팅이 화면 전체를 사용합니다.</string>
+    <string name="tips_j_undo_keyboard_undo">여기부터 되돌리기</string>
+</resources>

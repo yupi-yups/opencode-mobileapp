@@ -1,0 +1,241 @@
+package io.github.beppe2880.opencodemobile.feature.settings
+
+import androidx.compose.runtime.Immutable
+import io.github.beppe2880.opencodemobile.core.domain.AppSettings
+import io.github.beppe2880.opencodemobile.core.domain.AttachedImageSize
+import io.github.beppe2880.opencodemobile.core.domain.ChangesScope
+import io.github.beppe2880.opencodemobile.core.domain.ChatHeaderLine
+import io.github.beppe2880.opencodemobile.core.domain.ChatHeaderStyle
+import io.github.beppe2880.opencodemobile.core.domain.ChatSwipe
+import io.github.beppe2880.opencodemobile.core.domain.FoldChat
+import io.github.beppe2880.opencodemobile.core.domain.NewChatModel
+import io.github.beppe2880.opencodemobile.core.domain.SelectionApply
+import io.github.beppe2880.opencodemobile.core.domain.ServerProfile
+import io.github.beppe2880.opencodemobile.core.domain.SessionShortcut
+import io.github.beppe2880.opencodemobile.core.domain.SettingsArea
+import io.github.beppe2880.opencodemobile.core.domain.SettingsPart
+import io.github.beppe2880.opencodemobile.core.domain.SettingsStyle
+import io.github.beppe2880.opencodemobile.core.domain.ShareOpens
+import io.github.beppe2880.opencodemobile.core.domain.SttProvider
+import io.github.beppe2880.opencodemobile.core.domain.SwipeSensitivity
+import io.github.beppe2880.opencodemobile.core.domain.ThemeMode
+import io.github.beppe2880.opencodemobile.core.domain.ToolMediaSize
+import io.github.beppe2880.opencodemobile.core.domain.TranscriptionError
+import io.github.beppe2880.opencodemobile.core.domain.UnfoldChat
+import io.github.beppe2880.opencodemobile.core.domain.UnfoldedLayout
+import io.github.beppe2880.opencodemobile.core.domain.UnreadSessions
+import io.github.beppe2880.opencodemobile.core.domain.UpdateNoticeStyle
+import io.github.beppe2880.opencodemobile.core.domain.VoiceEngine
+import io.github.beppe2880.opencodemobile.core.domain.VoiceRecordingStyle
+import io.github.beppe2880.opencodemobile.feature.settings.customize.SettingOption
+import io.github.beppe2880.opencodemobile.feature.settings.update.UpdateTarget
+
+/** Build information provided by the app module. */
+data class AppInfo(
+    val versionName: String,
+    val apiVersion: String,
+    /** Where this platform's app is updated from. */
+    val updateTarget: UpdateTarget,
+)
+
+@Immutable
+data class SettingsState(
+    val servers: List<ServerProfile> = emptyList(),
+    val activeServerId: String? = null,
+    val settings: AppSettings = AppSettings(),
+    val serverVersion: String? = null,
+    val serverVersionLoading: Boolean = false,
+    val appVersion: String = "",
+    val apiVersion: String = "",
+    /** Where this platform's app is updated from, for the update banner's preview. */
+    val updateTarget: UpdateTarget = UpdateTarget.Android,
+    val renaming: ServerProfile? = null,
+    val removing: ServerProfile? = null,
+    /** Adding the current Wi-Fi network failed: not on Wi-Fi, or the system hid its name. */
+    val wifiNameMissing: Boolean = false,
+    /** The confirmation to reset every setting is open. */
+    val resetting: Boolean = false,
+    /** The system lets the app post notifications. */
+    val notificationsAllowed: Boolean = true,
+    /** The permission was denied: only the system settings can grant it now. */
+    val notificationsBlocked: Boolean = false,
+    /**
+     * The open category: its page in the List style, its preview in the Preview style; null on
+     * the first page. Wide windows show the first page beside it.
+     */
+    val area: SettingsArea? = null,
+    /** The part of the preview whose options are in view. */
+    val selected: SettingsPart? = null,
+    /** The option a search result opened: highlighted on the page, or until another part is picked. */
+    val focus: SettingOption? = null,
+    /** Chat previews show the agent at work instead of a finished answer. */
+    val running: Boolean = false,
+    /** Text of the search field; categories and options matching it replace the categories. */
+    val query: String = "",
+    /** Speech-to-text providers with an API key saved on this device. */
+    val sttKeys: Set<SttProvider> = emptySet(),
+    /** The last "Test" of the cloud voice settings; null before one or after a change. */
+    val sttTest: SttTest? = null,
+    /** Models a provider listed when asked (OpenRouter); shown with the curated ones. */
+    val sttListedModels: Map<SttProvider, List<String>> = emptyMap(),
+    val sttModelsLoading: Boolean = false,
+    /** "Star on GitHub" was opened in this run of the app: About thanks for it until a restart. */
+    val starred: Boolean = false,
+) {
+    /** Notifications are on and the system lets the app post them. */
+    val notificationsOn: Boolean get() = settings.notifications && notificationsAllowed
+}
+
+/** Outcome of the speech-to-text "Test" button. */
+sealed interface SttTest {
+    data object Running : SttTest
+    data object Passed : SttTest
+
+    data class Failed(val error: TranscriptionError) : SttTest
+}
+
+sealed interface SettingsEvent {
+    /** Back from the open category to the first page, or out of Settings from the first page. */
+    data object Back : SettingsEvent
+
+    /** Out of Settings even with a category open, as on wide windows that show both. */
+    data object Leave : SettingsEvent
+    data object AddServer : SettingsEvent
+    data object OpenUsage : SettingsEvent
+
+    /** The release history of the app, from About. */
+    data object OpenWhatsNew : SettingsEvent
+
+    /** "Star on GitHub" in About: opens the repository of the app. */
+    data object StarOnGitHub : SettingsEvent
+
+    /** Opens a category, at [part] of its preview or at [option] (the part of [option] in the Preview style). */
+    data class OpenArea(val area: SettingsArea, val part: SettingsPart? = null, val option: SettingOption? = null) : SettingsEvent
+    data object CloseArea : SettingsEvent
+
+    /** A part of the preview was tapped, or its options scrolled into view. */
+    data class SelectPart(val part: SettingsPart) : SettingsEvent
+    data class PreviewRunning(val running: Boolean) : SettingsEvent
+    data class QueryChanged(val query: String) : SettingsEvent
+    data class EditMarksChanged(val visible: Boolean) : SettingsEvent
+    data class SettingsStyleChanged(val style: SettingsStyle) : SettingsEvent
+
+    /** The divider between preview and options was dragged, or a size was picked; 0 hides the preview. */
+    data class PreviewFractionChanged(val fraction: Float) : SettingsEvent
+
+    /** The terminal key bar goes back to its default keys. */
+    data object ResetTerminalKeys : SettingsEvent
+    data class SelectServer(val serverId: String, val returnToSessions: Boolean = false) : SettingsEvent
+    data class RequestRename(val server: ServerProfile) : SettingsEvent
+    data class ConfirmRename(val name: String) : SettingsEvent
+    data class RequestRemove(val server: ServerProfile) : SettingsEvent
+    data object ConfirmRemove : SettingsEvent
+    data object DismissDialog : SettingsEvent
+    data class ThemeChanged(val theme: ThemeMode) : SettingsEvent
+    data class ShowReasoningChanged(val enabled: Boolean) : SettingsEvent
+    data class ExpandToolsChanged(val enabled: Boolean) : SettingsEvent
+    data class FollowRunningToolsChanged(val enabled: Boolean) : SettingsEvent
+    data class LiveThinkingChanged(val enabled: Boolean) : SettingsEvent
+    data class LiveShellChanged(val enabled: Boolean) : SettingsEvent
+    data class LiveEditsChanged(val enabled: Boolean) : SettingsEvent
+    data class LiveReadsChanged(val enabled: Boolean) : SettingsEvent
+    data class LiveOtherChanged(val enabled: Boolean) : SettingsEvent
+    data class ShowFullCommandsChanged(val enabled: Boolean) : SettingsEvent
+    data class ToolMediaSizeChanged(val size: ToolMediaSize) : SettingsEvent
+    data class AttachedImageSizeChanged(val size: AttachedImageSize) : SettingsEvent
+    data class ShowToolDetailsChanged(val enabled: Boolean) : SettingsEvent
+    data class TerminalOpenKeyboardChanged(val enabled: Boolean) : SettingsEvent
+    data class TerminalFullscreenByDefaultChanged(val enabled: Boolean) : SettingsEvent
+    data class SplitViewChanged(val enabled: Boolean) : SettingsEvent
+
+    /** The share of the width taken by the list beside the chat; null for the default. */
+    data class ListPaneFractionChanged(val fraction: Float?) : SettingsEvent
+    data class ListPaneHandleChanged(val enabled: Boolean) : SettingsEvent
+    data class BackShowsListChanged(val enabled: Boolean) : SettingsEvent
+    data class UnfoldedLayoutChanged(val layout: UnfoldedLayout) : SettingsEvent
+    data class UnfoldOpenChatChanged(val choice: UnfoldChat) : SettingsEvent
+    data class FoldOpenChatChanged(val choice: FoldChat) : SettingsEvent
+    data class ListSwipeChanged(val enabled: Boolean) : SettingsEvent
+    data class OutputPreviewLinesChanged(val lines: Int) : SettingsEvent
+    data class LiveOutputIntervalChanged(val millis: Long) : SettingsEvent
+    data class KeepLiveStepsOpenChanged(val enabled: Boolean) : SettingsEvent
+    data class ChatTextScaleChanged(val scale: Float) : SettingsEvent
+
+    /** The OpenCode theme picked by its id; null for none (the app's own colors). */
+    data class OpenCodeThemeChanged(val id: String?) : SettingsEvent
+    data object RequestReset : SettingsEvent
+    data object ConfirmReset : SettingsEvent
+    data class ShowCostChanged(val enabled: Boolean) : SettingsEvent
+    data class ChatHeaderLineChanged(val line: ChatHeaderLine) : SettingsEvent
+    data class HeaderOpensChanged(val scope: ChangesScope) : SettingsEvent
+    data class ChatHeaderStyleChanged(val style: ChatHeaderStyle) : SettingsEvent
+    data class ChatSwipeChanged(val swipe: ChatSwipe) : SettingsEvent
+    data class SwipeSensitivityChanged(val sensitivity: SwipeSensitivity) : SettingsEvent
+    data class RunningInListChanged(val enabled: Boolean) : SettingsEvent
+    data class ProjectCardsChanged(val enabled: Boolean) : SettingsEvent
+    data class ConfirmStopChanged(val enabled: Boolean) : SettingsEvent
+    data class UnreadSessionsChanged(val unread: UnreadSessions) : SettingsEvent
+    data class SessionShortcutsChanged(val shortcuts: List<SessionShortcut>) : SettingsEvent
+    data class RunningChipsChanged(val enabled: Boolean) : SettingsEvent
+    data class AgentColorOutlineChanged(val enabled: Boolean) : SettingsEvent
+    data class HideKeyboardAfterSendChanged(val enabled: Boolean) : SettingsEvent
+    data class OpenKeyboardAfterUndoChanged(val enabled: Boolean) : SettingsEvent
+    data class DictationChanged(val enabled: Boolean) : SettingsEvent
+    data class VoiceEngineChanged(val engine: VoiceEngine) : SettingsEvent
+    data class SttProviderChanged(val provider: SttProvider) : SettingsEvent
+
+    /** The model of the selected provider; blank goes back to its default. */
+    data class SttModelChanged(val model: String) : SettingsEvent
+    data class SttBaseUrlChanged(val url: String) : SettingsEvent
+    data class SttLanguageHintChanged(val enabled: Boolean) : SettingsEvent
+    data class VoiceRecordingStyleChanged(val style: VoiceRecordingStyle) : SettingsEvent
+    data class VoiceHoldToRecordChanged(val enabled: Boolean) : SettingsEvent
+
+    /** Stores [key] for the selected provider in secure storage; the field is cleared by the UI. */
+    data class SaveSttKey(val key: String) : SettingsEvent
+    data object RemoveSttKey : SettingsEvent
+    data object TestStt : SettingsEvent
+    data object LoadSttModels : SettingsEvent
+    data class SelectionApplyChanged(val apply: SelectionApply) : SettingsEvent
+    data class CloseModelPickerOnSelectChanged(val enabled: Boolean) : SettingsEvent
+    data class NewChatModelChanged(val model: NewChatModel) : SettingsEvent
+    data class ShowInShareMenuChanged(val enabled: Boolean) : SettingsEvent
+    data class ShareOpensChanged(val opens: ShareOpens) : SettingsEvent
+    data class GroupActivityChanged(val enabled: Boolean) : SettingsEvent
+    data class GroupThoughtsChanged(val enabled: Boolean) : SettingsEvent
+    data class QuestionsCollapsedChanged(val enabled: Boolean) : SettingsEvent
+    data class PermissionsCollapsedChanged(val enabled: Boolean) : SettingsEvent
+    data class NotificationsChanged(val enabled: Boolean) : SettingsEvent
+    data class NotifyPermissionsChanged(val enabled: Boolean) : SettingsEvent
+    data class NotifyQuestionsChanged(val enabled: Boolean) : SettingsEvent
+    data class NotifyFinishedChanged(val enabled: Boolean) : SettingsEvent
+    data class UpdateNoticeChanged(val style: UpdateNoticeStyle) : SettingsEvent
+    data class WhatsNewButtonChanged(val enabled: Boolean) : SettingsEvent
+
+    /** Sent once the user authenticated to turn it on; turning it off needs nothing. */
+    data class AppLockChanged(val enabled: Boolean) : SettingsEvent
+
+    /** Minutes away before the lock asks again after leaving the app; null never asks. */
+    data class AppLockOnLeaveChanged(val minutes: Int?) : SettingsEvent
+
+    /** Minutes with the screen off before the lock asks again; null never asks. */
+    data class AppLockOnScreenOffChanged(val minutes: Int?) : SettingsEvent
+
+    /** Adds the Wi-Fi network the phone is on (the location permission is already granted). */
+    data object AddCurrentWifi : SettingsEvent
+    data class RemoveTrustedWifi(val name: String) : SettingsEvent
+    data class AppLockTrustLocalServerChanged(val enabled: Boolean) : SettingsEvent
+
+    /** Notification access read from the system, or the result of the permission request. */
+    data class NotificationAccess(val allowed: Boolean, val blocked: Boolean = false) : SettingsEvent
+}
+
+sealed interface SettingsEffect {
+    data object NavigateBack : SettingsEffect
+    data object OpenConnect : SettingsEffect
+    data object OpenUsage : SettingsEffect
+    data object OpenWhatsNew : SettingsEffect
+    data class OpenUrl(val url: String) : SettingsEffect
+    data object RequestNotificationPermission : SettingsEffect
+    data object OpenNotificationSettings : SettingsEffect
+}
