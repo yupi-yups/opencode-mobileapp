@@ -1,5 +1,10 @@
 package io.github.beppe2880.opencodemobile.feature.chat
 
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -166,6 +171,34 @@ internal fun ChatScreen(
         if (selectingImages) focusManager.clearFocus()
     }
     OcBackHandler(enabled = selectingImages) { onEvent(ChatEvent.ExitImageSelection) }
+    // Pulling the chat toward older messages hides the message box for more room; it comes back
+    // at the end of the chat (or with the jump-to-latest button). Never while typing.
+    var composerHidden by remember(state.sessionId) { mutableStateOf(false) }
+    val hideAfterPx = with(LocalDensity.current) { 48.dp.toPx() }
+    val readingScroll = remember(hideAfterPx) {
+        object : NestedScrollConnection {
+            var pulled = 0f
+
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                when {
+                    available.y > 0f -> {
+                        pulled += available.y
+                        if (pulled > hideAfterPx) {
+                            composerHidden = true
+                            pulled = 0f
+                        }
+                    }
+                    available.y < 0f -> pulled = 0f
+                }
+                return Offset.Zero
+            }
+        }
+    }
+    LaunchedEffect(listState, state.sessionId) {
+        snapshotFlow { listState.canScrollForward }.collect { more -> if (!more) composerHidden = false }
+    }
+    val imeUp = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val composerVisible = !composerHidden || imeUp || state.items.isEmpty() || selectingImages
     Scaffold(
         modifier = modifier,
         containerColor = c.bgBase,
@@ -220,7 +253,7 @@ internal fun ChatScreen(
                     mode = if (drawerSwipe && sessionDrawer != null) ChatSwipe.SessionDrawer else state.swipe,
                     drawer = sessionDrawer,
                     onSwitch = { onEvent(ChatEvent.SwitchSession(it)) },
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    modifier = Modifier.weight(1f).fillMaxWidth().nestedScroll(readingScroll),
                     sensitivity = state.swipeSensitivity,
                 ) {
                     when {
@@ -248,7 +281,7 @@ internal fun ChatScreen(
                     .onGloballyPositioned { bottomAreaTop = it.positionInWindow().y },
                 contentAlignment = Alignment.Center,
             ) {
-                BottomArea(state, onEvent, onAttachPhoto, onAttachFile, voice, onDictate, onVoice, onHoldVoice, onTakePhoto = onTakePhoto)
+                BottomArea(state, onEvent, onAttachPhoto, onAttachFile, voice, onDictate, onVoice, onHoldVoice, onTakePhoto = onTakePhoto, composerVisible = composerVisible)
             }
         }
     }

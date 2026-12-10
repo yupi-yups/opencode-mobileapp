@@ -1,5 +1,10 @@
 package io.github.beppe2880.opencodemobile.feature.chat
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -79,6 +84,8 @@ internal fun BottomArea(
     onVoice: (VoiceInputEvent) -> Unit = {},
     onHoldVoice: () -> Unit = {},
     onTakePhoto: (() -> Unit)? = null,
+    /** False while the person reads older messages: the message box slides away for room. */
+    composerVisible: Boolean = true,
 ) {
     val c = OcTheme.colors
     val editMode = LocalEditMode.current
@@ -150,6 +157,11 @@ internal fun BottomArea(
         }
         val clipboardImage = rememberClipboardImageOffer { read -> onEvent(ChatEvent.ReadAttachments(read)) }
         val paste = rememberPasteImageAction { read -> onEvent(ChatEvent.ReadAttachments(read)) }
+        AnimatedVisibility(
+            visible = composerVisible,
+            enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
+            exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
+        ) {
         Composer(
             state,
             onEvent,
@@ -170,6 +182,7 @@ internal fun BottomArea(
             onVoice = onVoice,
             onHoldVoice = onHoldVoice,
         )
+        }
     }
 }
 
