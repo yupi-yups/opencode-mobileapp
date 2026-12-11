@@ -1,5 +1,7 @@
 package io.github.beppe2880.opencodemobile.feature.chat
 
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -175,6 +177,9 @@ internal fun ChatScreen(
     // Pulling the chat toward older messages hides the message box for more room; it comes back
     // at the end of the chat (or with the jump-to-latest button). Never while typing.
     var composerHidden by remember(state.sessionId) { mutableStateOf(false) }
+    // Right-edge swipe: the history of messages sent in this chat.
+    var historyOpen by remember(state.sessionId) { mutableStateOf(false) }
+    val historyScope = rememberCoroutineScope()
     val hideAfterPx = with(LocalDensity.current) { 48.dp.toPx() }
     val readingScroll = remember(hideAfterPx) {
         object : NestedScrollConnection {
@@ -200,8 +205,10 @@ internal fun ChatScreen(
     }
     val imeUp = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val composerVisible = !composerHidden || imeUp || state.items.isEmpty() || selectingImages
+    // The Box lets the history panel cover the whole screen, top bar included.
+    Box(modifier) {
     Scaffold(
-        modifier = modifier,
+        modifier = Modifier.fillMaxSize(),
         containerColor = c.bgBase,
         contentWindowInsets = WindowInsets(0),
         topBar = {
@@ -274,6 +281,9 @@ internal fun ChatScreen(
                         )
                         else -> Transcript(state, onEvent, onCopy, listState, markdownCache)
                     }
+                    if (!state.loading && state.error == null && !selectingImages) {
+                        MessageHistoryEdge(onOpen = { historyOpen = true }, modifier = Modifier.align(Alignment.CenterEnd))
+                    }
                 }
             }
             Box(
@@ -285,6 +295,22 @@ internal fun ChatScreen(
                 BottomArea(state, onEvent, onAttachPhoto, onAttachFile, voice, onDictate, onVoice, onHoldVoice, onTakePhoto = onTakePhoto, composerVisible = composerVisible)
             }
         }
+    }
+    MessageHistoryPanel(
+        open = historyOpen,
+        messages = remember(state.items) { sentMessages(state.items) },
+        onClose = { historyOpen = false },
+        onJump = { message ->
+            historyOpen = false
+            val index = state.items.indexOfFirst { it.key == message.key }
+            if (index >= 0) historyScope.launch { listState.animateScrollToItem(index) }
+        },
+        onReuse = { message ->
+            historyOpen = false
+            onEvent(ChatEvent.DraftChanged(message.text))
+        },
+        onCopy = onCopy,
+    )
     }
     if (state.modelSheetOpen) {
         OcBottomSheet(onDismiss = { onEvent(ChatEvent.ModelSheet(false)) }, testTag = "chat_model_sheet") {
